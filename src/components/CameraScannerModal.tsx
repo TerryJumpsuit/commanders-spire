@@ -1,8 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, X, Check, Upload, RefreshCw } from 'lucide-react';
+import { Camera, X, Check, Upload, RefreshCw, Loader2, Search } from 'lucide-react';
+import { createWorker } from 'tesseract.js';
 import type { CurrencyCode, DeckRecord, ScryfallCacheEntry } from '../db/ledgerDb';
 import { ScryfallSearchBox } from './ScryfallSearchBox';
-import { fetchCardPrintings, formatMoney, type CardPrintingOption } from '../services/scryfallService';
+import { fetchCardPrintings, formatMoney, hydrateCardsFromScryfall, type CardPrintingOption } from '../services/scryfallService';
+import { db } from '../db/ledgerDb';
 
 interface CameraScannerProps {
   isOpen: boolean;
@@ -10,24 +12,25 @@ interface CameraScannerProps {
   currency: CurrencyCode;
   decks: DeckRecord[];
   activeDeckName?: string;
-   onSaveScannedCard: (entry: ScryfallCacheEntry, printing: CardPrintingOption | null, foil: boolean, qty: number, targetDeck: string | null) => Promise<void>;
+  onSaveScannedCard: (entry: ScryfallCacheEntry, printing: CardPrintingOption | null, foil: boolean, qty: number, targetDeck: string | null) => Promise<void>;
 }
 
 export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   isOpen, onClose, currency, decks, activeDeckName, onSaveScannedCard,
 }) => {
-   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [scanningStatus, setScanningStatus] = useState('');
   const [cameraError, setCameraError] = useState('');
   const [snapshotUrl, setSnapshotUrl] = useState('');
+  const [showManualSearch, setShowManualSearch] = useState(false);
   const [matchedCard, setMatchedCard] = useState<ScryfallCacheEntry | null>(null);
   const [printings, setPrintings] = useState<CardPrintingOption[]>([]);
   const [selectedPrinting, setSelectedPrinting] = useState<CardPrintingOption | null>(null);
   const [foil, setFoil] = useState(false);
   const [qty, setQty] = useState(1);
   const [targetDeck, setTargetDeck] = useState<string>(activeDeckName || '');
-
   useEffect(() => {
     if (cameraActive && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
@@ -36,17 +39,17 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   }, [cameraActive]);
 
   useEffect(() => {
-    if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); }
+    if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); setScanningStatus(''); setShowManualSearch(false); }
   }, [isOpen]);
 
   const startCamera = async () => {
-    setCameraError('');
+    setCameraError(''); setMatchedCard(null); setShowManualSearch(false);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       streamRef.current = stream;
       setCameraActive(true);
     } catch {
-      setCameraError('Camera permission blocked — tap "Mobile Snap / Upload" or type the card name below.');
+      setCameraError('Camera permission blocked — tap "Snap / Upload Photo" below.');
     }
   };
 
@@ -57,14 +60,44 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     setCameraActive(false);
   };
 
+  const recognizeFromImage = async (imgSrc: string) => {
+    setScanningStatus('Reading card title bar...'); setCameraError(''); setMatchedCard(null);
+    try {
+      const img = new Image();
+      await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = Math.round(img.height * 0.28);
+      const ctx = canvas.getContext('2d');
+      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.6)'; ctx.drawImage(img, 0, 0, img.width, canvas.height, 0, 0, canvas.width, canvas.height); }
+      const worker = await createWorker('eng');
+      const { data } = await worker.recognize(canvas);
+      await worker.terminate();
+      const rawLine = data.text.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\- ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
+      if (!rawLine) throw new Error('Could not read title');
+      setScanningStatus(`Detected "${rawLine}" — matching Scryfall...`);
+      const sfRes = await fetch(`/scryfall-api/cards/named?fuzzy=${encodeURIComponent(rawLine)}`).then((r) => r.json());
+      if (sfRes.object === 'error' || !sfRes.name) throw new Error(`No match for "${rawLine}"`);
+      await hydrateCardsFromScryfall([sfRes.name]);
+      const cached = await db.scryfallCache.get((sfRes.name.split('//').at(0) || sfRes.name).trim().toLowerCase());
+      if (cached) await handleSelectMatchedCard(cached);
+      setScanningStatus('');
+    } catch {
+      setScanningStatus('');
+      setCameraError('Could not clearly read the card title — try brighter lighting or search manually below.');
+      setShowManualSearch(true);
+    }
+  };
   const captureFrame = () => {
     if (!videoRef.current) return;
     const canvas = document.createElement('canvas');
-    canvas.width = videoRef.current.videoWidth || 640;
-    canvas.height = videoRef.current.videoHeight || 480;
+    canvas.width = videoRef.current.videoWidth || 1280;
+    canvas.height = videoRef.current.videoHeight || 720;
     canvas.getContext('2d')?.drawImage(videoRef.current, 0, 0);
-    setSnapshotUrl(canvas.toDataURL('image/jpeg', 0.85));
+    const url = canvas.toDataURL('image/jpeg', 0.92);
+    setSnapshotUrl(url);
     stopCamera();
+    recognizeFromImage(url);
   };
 
   const handleSelectMatchedCard = async (entry: ScryfallCacheEntry) => {
@@ -73,6 +106,7 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     setPrintings(opts);
     setSelectedPrinting(opts.at(0) || null);
   };
+
   if (!isOpen) return null;
   const activeImg = selectedPrinting?.imageNormal || matchedCard?.imageNormal || '';
   const unitPrice = selectedPrinting
@@ -90,37 +124,36 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         <div className="bg-[#120E0B] border border-[#4A3828] rounded-xl p-3 space-y-2.5 text-center">
           {cameraActive ? (
             <div className="relative rounded-lg overflow-hidden">
-              <video ref={videoRef} className="w-full max-h-56 object-cover" playsInline muted />
-              <div className="absolute inset-x-6 top-4 h-10 border-2 border-dashed border-[#F5C767] rounded-lg pointer-events-none flex items-center justify-center text-[10px] text-[#F5C767] bg-black/40">Align Card Title Bar Here</div>
-              <button type="button" onClick={captureFrame} className="mt-2 arcane-btn px-4 py-1.5 rounded-lg font-bold cursor-pointer">Capture Card</button>
+              <video ref={videoRef} autoPlay className="w-full max-h-64 object-cover" playsInline muted />
+              <div className="absolute inset-x-4 top-3 h-14 border-2 border-dashed border-[#F5C767] rounded-lg pointer-events-none flex items-center justify-center text-[10px] font-bold text-[#F5C767] bg-black/45">Align Top Card Title Bar Inside Box</div>
+              <button type="button" onClick={captureFrame} className="mt-2 arcane-btn px-5 py-2 rounded-xl font-bold cursor-pointer">Capture &amp; Identify Card</button>
             </div>
           ) : snapshotUrl ? (
             <div className="space-y-2">
-              <img src={snapshotUrl} alt="Captured card" className="max-h-48 mx-auto rounded-lg border border-[#B5945B]" />
-              <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1 rounded-lg bg-[#241B17] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Retake Photo</button>
+              <img src={snapshotUrl} alt="Captured card" className="max-h-40 mx-auto rounded-lg border border-[#B5945B]" />
+              <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1 rounded-lg bg-[#241B17] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Scan Another Card</button>
             </div>
           ) : (
             <div className="flex flex-wrap justify-center gap-2.5 py-2">
-              <button type="button" onClick={startCamera} className="arcane-btn px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
-              <label className="px-3.5 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-4 h-4 text-[#F5C767]" /> Mobile Snap / Upload
-                <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) setSnapshotUrl(URL.createObjectURL(f)); }} className="hidden" />
+              <button type="button" onClick={startCamera} className="arcane-btn px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
+              <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-4 h-4 text-[#F5C767]" /> Snap / Upload Photo
+                <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" />
               </label>
             </div>
           )}
+          {scanningStatus && <div className="text-[#F5C767] font-semibold inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {scanningStatus}</div>}
           {cameraError && <p className="text-rose-400 text-[11px]">{cameraError}</p>}
         </div>
 
-        <div className="space-y-1.5">
-          <div className="font-codex font-bold text-[#F5C767]">Confirm Scanned Card Title</div>
-          <ScryfallSearchBox placeholder="Type scanned card name (e.g. Rhystic Study)..." currency={currency} onSelectCard={handleSelectMatchedCard} />
-        </div>
-
         {matchedCard && (
-          <div className="bg-[#16110E] border border-[#B5945B]/60 rounded-xl p-3 flex gap-3 items-start">
+          <div className="bg-[#16110E] border border-[#B5945B]/60 rounded-xl p-3.5 flex gap-3 items-start">
             {activeImg && <img src={activeImg} alt={matchedCard.displayName} className="w-24 rounded-lg border border-[#4A3828] shrink-0" />}
             <div className="flex-1 space-y-2">
-              <div className="font-codex font-bold text-sm text-[#F5C767]">{matchedCard.displayName}</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-codex font-bold text-sm text-[#F5C767]">{matchedCard.displayName}</span>
+                <button type="button" onClick={() => setShowManualSearch((s) => !s)} className="text-[10px] text-[#B5A692] underline cursor-pointer">Wrong card?</button>
+              </div>
               <select value={selectedPrinting?.scryfallId || ''} onChange={(e) => setSelectedPrinting(printings.find((p) => p.scryfallId === e.target.value) || null)} className="w-full bg-[#120E0B] border border-[#4A3828] rounded-lg px-2.5 py-1.5 text-[#F3EAD8] outline-none">
                 {printings.map((p) => <option key={p.scryfallId} value={p.scryfallId}>{p.setName} ({p.setCode.toUpperCase()}) #{p.collectorNumber}</option>)}
               </select>
@@ -133,8 +166,21 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
                 <option value="">Add to Archmage&apos;s Library (Unassigned Spares)</option>
                 {decks.map((d) => <option key={d.name} value={d.name}>Assign to: {d.name}</option>)}
               </select>
-              <button type="button" onClick={async () => { await onSaveScannedCard(matchedCard, selectedPrinting, foil, qty, targetDeck || null); onClose(); }} className="w-full arcane-btn py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"><Check className="w-4 h-4" /> Register Scanned Card</button>
+              <button type="button" onClick={async () => { await onSaveScannedCard(matchedCard, selectedPrinting, foil, qty, targetDeck || null); onClose(); }} className="w-full arcane-btn py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"><Check className="w-4 h-4" /> Confirm &amp; Register Card</button>
             </div>
+          </div>
+        )}
+
+        {!matchedCard && !showManualSearch && (
+          <div className="text-center">
+            <button type="button" onClick={() => setShowManualSearch(true)} className="text-[11px] text-[#B5A692] hover:text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><Search className="w-3 h-3" /> Or search card manually</button>
+          </div>
+        )}
+
+        {showManualSearch && (
+          <div className="space-y-1.5 pt-1 border-t border-[#3A2D22]">
+            <div className="font-codex font-bold text-[#F5C767]">Manual Title Override</div>
+            <ScryfallSearchBox placeholder="Type card name (e.g. Rhystic Study)..." currency={currency} onSelectCard={handleSelectMatchedCard} />
           </div>
         )}
       </div>
