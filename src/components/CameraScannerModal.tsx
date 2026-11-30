@@ -122,13 +122,22 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
         return data.text;
       };
-      const [titleRaw, bottomRaw] = await Promise.all([cropRead(0.06, 0.03, 0.72, 0.13, false), cropRead(0.04, 0.87, 0.48, 0.10, true)]);
-      const titleLine = titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
-      const cleanTitle = titleLine.replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+           const [titleRaw, bottomInv, bottomNorm] = await Promise.all([
+        cropRead(0.07, 0.04, 0.71, 0.11, false),
+        cropRead(0.05, 0.86, 0.46, 0.10, true),
+        cropRead(0.05, 0.86, 0.46, 0.10, false),
+      ]);
+      const cleanTitle = (titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).find((l) => l.length >= 3) || '')
+        .replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
       setManualQuery(cleanTitle);
-      const setMatch = bottomRaw.toUpperCase().match(/\b([A-Z0-9]{3})\b[\s\S]{0,10}?\b0*(\d{1,4})\b/);
-      if (cleanTitle && await resolveScryfallMatch(cleanTitle, setMatch?.at(1), setMatch?.at(2))) return;
-      setScanningStatus(''); setCameraError(`Title box read: "${cleanTitle || 'unclear'}" — tap Find Card below or adjust spelling.`);
+      const bUp = `${bottomInv}\n${bottomNorm}`.toUpperCase().replace(/[^A-Z0-9/\s]/g, ' ');
+      const numFirst = bUp.match(/\b0*(\d{1,4})(?:\/\d{1,4})?\s+([A-Z0-9]{3})\b/);
+      const setFirst = bUp.match(/\b([A-Z0-9]{3})\s+0*(\d{1,4})\b/);
+      const setCode = numFirst?.at(2) || setFirst?.at(1);
+      const colNum = numFirst?.at(1) || setFirst?.at(2);
+      if ((cleanTitle || (setCode && colNum)) && await resolveScryfallMatch(cleanTitle, setCode, colNum)) return;
+      setScanningStatus('');
+      setCameraError(`Read title "${cleanTitle || '?'}" | code "${setCode || '?'} #${colNum || '?'}" — edit & tap Find Card.`);
     } catch { setScanningStatus(''); setCameraError('OCR failed — enter title manually below.'); }
   };
 
@@ -196,9 +205,12 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
                   {focusScore >= 16 ? '● Card Aligned & Sharp — Snap Now!' : '○ Align Card Title & Bottom Set Box'}
                 </div>
               </div>
-              <div className="flex flex-wrap justify-center gap-2">
+                           <div className="flex flex-wrap justify-center gap-2">
                 <button type="button" onClick={captureFrame} className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">{slingerMode ? 'Snap & Auto-Log Next' : 'Capture & Identify'}</button>
                 <button type="button" onClick={toggleTorch} className={`px-3 py-2 rounded-xl border inline-flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-[#F5C767] text-black font-bold' : 'bg-[#241B17] border-[#7C643E] text-[#F3EAD8]'}`}><Flashlight className="w-3.5 h-3.5" /> Light</button>
+                {rearDevices.length > 1 && (
+                  <button type="button" onClick={() => startCamera((rearIdx + 1) % rearDevices.length)} className="px-3 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] inline-flex items-center gap-1 cursor-pointer">Lens {rearIdx + 1}/{rearDevices.length}</button>
+                )}
               </div>
             </div>
           ) : snapshotUrl ? (
@@ -240,7 +252,7 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
             {sessionLog.map((s, i) => <div key={i} className="text-[11px] text-[#8EE4B5]">{s.name} ({s.set}) {s.foil ? '★ Foil' : ''}</div>)}
           </div>
         )}
-        <form onSubmit={(e) => { e.preventDefault(); resolveScryfallMatch(manualQuery); }} className="flex gap-2 pt-1 border-t border-[#3A2D22]">
+               <form onSubmit={async (e) => { e.preventDefault(); setCameraError(''); if (!(await resolveScryfallMatch(manualQuery))) { setScanningStatus(''); setCameraError(`No Scryfall match for "${manualQuery}".`); } }} className="flex gap-2 pt-1 border-t border-[#3A2D22]">
           <input type="text" value={manualQuery} onChange={(e) => setManualQuery(e.target.value)} placeholder="Detected title or manual search..." className="flex-1 bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-[#F3EAD8] outline-none" />
           <button type="submit" className="px-3.5 py-2 rounded-xl bg-[#241B17] border border-[#B5945B] text-[#F5C767] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"><Search className="w-3.5 h-3.5" /> Find Card</button>
         </form>
