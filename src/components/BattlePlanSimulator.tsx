@@ -135,7 +135,7 @@ export const BattlePlanSimulator: React.FC<Props> = ({
       else if (low.includes('grave') || low.includes('yard')) { scryQ += '(o:"exile all graveyards" or o:"exile target card from a graveyard") cmc<=3'; roleTag = 'Graveyard Hate'; }
       else if (low.includes('cmc') || low.includes('curve') || low.includes('cheap')) { scryQ += 'cmc<=2 -t:land'; roleTag = 'Low-CMC Curve'; }
       else { scryQ += `o:"${q.replace(/"/g, '')}" cmc<=5`; roleTag = 'Custom Query'; }
-      const res = await fetch(`https://scryfall.com{encodeURIComponent(scryQ)}&order=edhrec`);
+      const res = await fetch(`/scryfall-api/cards/search?q=${encodeURIComponent(scryQ)}&order=edhrec`);
       const data = await res.json();
       const existing = new Set(deckCards.map((c) => c.name.toLowerCase()));
       const cutPool = deckCards

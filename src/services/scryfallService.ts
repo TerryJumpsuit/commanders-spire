@@ -29,8 +29,8 @@ export function classifyRole(typeLine: string, oracleText: string): CardRole {
   const t = typeLine.toLowerCase();
   const o = oracleText.toLowerCase();
   if (t.includes('land')) return 'Lands';
+  if (o.includes('add {') || o.includes('treasure token') || o.includes('search your library for a basic land') || o.includes('search your library for up to two basic land')) return 'Ramp';
   if (o.includes('search your library for a')) return 'Tutor';
-  if (o.includes('add {') || o.includes('treasure token') || o.includes('search your library for a basic land')) return 'Ramp';
   if (o.includes('draw a card') || o.includes('draw two cards') || o.includes('exile the top')) return 'Card Draw';
   if (o.includes('destroy target') || o.includes('exile target') || (o.includes('deals') && o.includes('damage to each'))) return 'Removal';
   if (o.includes('indestructible') || o.includes('hexproof') || o.includes('phase out') || o.includes('counter target')) return 'Protection';
