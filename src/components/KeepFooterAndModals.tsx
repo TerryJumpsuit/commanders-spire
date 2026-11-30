@@ -227,7 +227,8 @@ interface AccountCommunityProps {
   allUsers: UserAccount[];
   publicDecks: DeckRecord[];
   myDecks: DeckRecord[];
-   onSaveProfile: (avatarUrl: string, bio: string) => void;
+    onSaveProfile: (avatarUrl: string, bio: string, displayName?: string) => void;
+  onChangePassword?: (currentPw: string, newPw: string) => Promise<string>;
   onTogglePatron?: () => void;
   onToggleFollow: (targetUser: string) => void;
   onCloneDeck: (deck: DeckRecord, toSandbox: boolean) => void;
@@ -236,10 +237,14 @@ interface AccountCommunityProps {
 }
 
 export const AccountView: React.FC<AccountCommunityProps> = ({
-  currentUser, userAccount, allUsers, myDecks, onSaveProfile, onTogglePatron, onToggleFollow, onSelectDeckAndGo, onOpenAuthModal
+  currentUser, userAccount, allUsers, myDecks, onSaveProfile, onChangePassword, onTogglePatron, onToggleFollow, onSelectDeckAndGo, onOpenAuthModal
 }) => {
+  const [displayName, setDisplayName] = useState(userAccount?.displayName || currentUser || '');
   const [avatar, setAvatar] = useState(userAccount?.avatarUrl || '');
   const [bio, setBio] = useState(userAccount?.bio || '');
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [pwMsg, setPwMsg] = useState('');
 
   if (!currentUser) {
     return (
@@ -254,11 +259,33 @@ export const AccountView: React.FC<AccountCommunityProps> = ({
   const following = userAccount?.following || [];
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-      <div className="leather-panel rounded-2xl p-5 space-y-3">
-        <h2 className="font-codex text-base font-bold text-[#F5C767]">Manage Account — {currentUser}</h2>
-        <input type="text" value={avatar} onChange={(e) => setAvatar(e.target.value)} placeholder="Profile Avatar Image URL (https://...)..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-xs text-[#F3EAD8] outline-none" />
-        <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Commander bio, favorite brackets, or playgroup notes..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl p-2.5 text-xs text-[#F3EAD8] outline-none" />
-            <button type="button" onClick={() => onSaveProfile(avatar, bio)} className="arcane-btn px-4 py-2 rounded-xl text-xs cursor-pointer">Save Profile Settings</button>
+            <div className="leather-panel rounded-2xl p-5 space-y-3">
+        <div className="flex items-center gap-3">
+          {avatar ? <img src={avatar} alt="Avatar" className="w-12 h-12 rounded-full object-cover border-2 border-[#F5C767]" /> : <div className="w-12 h-12 rounded-full bg-[#281F18] border border-[#B5945B] flex items-center justify-center font-codex font-bold text-[#F5C767]">{currentUser.slice(0, 2).toUpperCase()}</div>}
+          <div>
+            <h2 className="font-codex text-base font-bold text-[#F5C767]">{displayName || currentUser}</h2>
+            <div className="text-[11px] text-[#B5A692]">Login ID: @{currentUser}</div>
+          </div>
+        </div>
+        <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Visible Commander Display Name..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-xs text-[#F3EAD8] outline-none" />
+        <div className="flex gap-2">
+          <input type="text" value={avatar} onChange={(e) => setAvatar(e.target.value)} placeholder="Avatar URL or upload photo →" className="flex-1 bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-xs text-[#F3EAD8] outline-none" />
+          <label className="px-3 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F5C767] text-xs font-semibold cursor-pointer shrink-0">
+            Upload
+            <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.item(0); if (!f) return; const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = 160; c.height = 160; c.getContext('2d')?.drawImage(img, 0, 0, 160, 160); setAvatar(c.toDataURL('image/jpeg', 0.85)); }; img.src = URL.createObjectURL(f); }} className="hidden" />
+          </label>
+        </div>
+        <textarea rows={2} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Commander bio, favorite brackets, or playgroup notes..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl p-2.5 text-xs text-[#F3EAD8] outline-none" />
+        <button type="button" onClick={() => onSaveProfile(avatar, bio, displayName.trim() || currentUser)} className="arcane-btn px-4 py-2 rounded-xl text-xs cursor-pointer">Save Profile Settings</button>
+        <div className="pt-3 border-t border-[#3A2D22] space-y-2">
+          <div className="font-codex text-xs font-bold text-[#F5C767]">Change Password</div>
+          <div className="grid grid-cols-2 gap-2">
+            <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} placeholder="Current password..." className="bg-[#14100E] border border-[#4A3828] rounded-xl px-2.5 py-1.5 text-xs text-[#F3EAD8] outline-none" />
+            <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="New password (4+)..." className="bg-[#14100E] border border-[#4A3828] rounded-xl px-2.5 py-1.5 text-xs text-[#F3EAD8] outline-none" />
+          </div>
+          <button type="button" onClick={async () => { if (!onChangePassword) return; const res = await onChangePassword(curPw, newPw); setPwMsg(res); if (res.includes('updated')) { setCurPw(''); setNewPw(''); } }} className="px-3 py-1.5 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] text-xs font-semibold cursor-pointer">Update Password</button>
+          {pwMsg && <div className="text-[11px] text-[#F5C767]">{pwMsg}</div>}
+        </div>
         <div className="pt-3 border-t border-[#3A2D22] space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-codex text-xs font-bold text-[#F5C767]">Membership Tier</span>

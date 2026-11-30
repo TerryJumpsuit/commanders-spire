@@ -12,6 +12,7 @@ export type MtgColor = 'White' | 'Blue' | 'Black' | 'Red' | 'Green' | 'Multicolo
 
 export interface UserAccount {
   username: string;
+  displayName?: string;
   passwordHash: string;
   avatarUrl?: string;
   bio?: string;

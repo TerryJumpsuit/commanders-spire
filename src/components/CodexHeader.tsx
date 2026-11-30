@@ -165,14 +165,14 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
                   <User className="w-3.5 h-3.5" />
                 </span>
               )}
-              <span className="max-w-[110px] truncate">{currentUser || 'Guest Commander'}</span>
+               <span className="max-w-[110px] truncate">{userAccount?.displayName || currentUser || 'Guest Commander'}</span>
             </button>
 
             {profileMenuOpen && (
               <div className="absolute right-0 top-full w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-xs">
-                 <div className="px-3.5 py-2 border-b border-[#3A2D22]">
+                <div className="px-3.5 py-2 border-b border-[#3A2D22]">
                   <div className="font-codex font-bold text-[#F5C767] flex items-center justify-between">
-                    <span>{currentUser || 'Guest Visitor'}</span>
+                    <span>{userAccount?.displayName || currentUser || 'Guest Visitor'}</span>
                     {userAccount?.isPatron && <span className="px-1.5 py-0.5 rounded bg-[#F5C767]/20 text-[#F5C767] text-[9px] uppercase">Guild Patron</span>}
                   </div>
                   <div className="text-[10px] text-[#B5A692]">{currentUser ? (userAccount?.isPatron ? 'Ad-Free • Unlimited Slots • 4-Pod AI' : 'Free Commander • 3 War Room Slots') : 'Unsaved session — Sign in to save'}</div>

@@ -16,7 +16,8 @@ interface CameraScannerProps {
 export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   isOpen, onClose, currency, decks, activeDeckName, onSaveScannedCard,
 }) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [snapshotUrl, setSnapshotUrl] = useState('');
@@ -26,6 +27,14 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   const [foil, setFoil] = useState(false);
   const [qty, setQty] = useState(1);
   const [targetDeck, setTargetDeck] = useState<string>(activeDeckName || '');
+
+  useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraActive]);
+
   useEffect(() => {
     if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); }
   }, [isOpen]);
@@ -33,17 +42,17 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   const startCamera = async () => {
     setCameraError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      streamRef.current = stream;
       setCameraActive(true);
     } catch {
-      setCameraError('Camera access unavailable — use "Snap / Upload Photo" or type the card name below.');
+      setCameraError('Camera permission blocked — tap "Mobile Snap / Upload" or type the card name below.');
     }
   };
 
   const stopCamera = () => {
-    const stream = videoRef.current?.srcObject as MediaStream | null;
-    stream?.getTracks().forEach((t) => t.stop());
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraActive(false);
   };
