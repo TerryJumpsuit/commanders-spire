@@ -127,8 +127,10 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         cropRead(0.05, 0.86, 0.46, 0.10, true),
         cropRead(0.05, 0.86, 0.46, 0.10, false),
       ]);
-      const cleanTitle = (titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).find((l) => l.length >= 3) || '')
-        .replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+          const typeWords = /^(sorcery|instant|creature|artifact|enchantment|land|planeswalker|legendary|tribal)\b/i;
+      const rawLine = titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim())
+        .find((l) => l.length >= 3 && !typeWords.test(l)) || '';
+      const cleanTitle = rawLine.replace(/s's\b/gi, "'s").replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
       setManualQuery(cleanTitle);
       const bUp = `${bottomInv}\n${bottomNorm}`.toUpperCase().replace(/[^A-Z0-9/\s]/g, ' ');
       const numFirst = bUp.match(/\b0*(\d{1,4})(?:\/\d{1,4})?\s+([A-Z0-9]{3})\b/);
