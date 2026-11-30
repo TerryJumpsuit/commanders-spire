@@ -113,12 +113,26 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
+           const baseW = Math.min(img.width, Math.round(img.height * (5 / 7)));
+      const baseH = Math.min(img.height, Math.round(baseW * (7 / 5)));
+      const baseX = Math.round((img.width - baseW) / 2);
+      const baseY = Math.round((img.height - baseH) / 2);
       const cropRead = async (xPct: number, yPct: number, wPct: number, hPct: number, invert: boolean) => {
         const c = document.createElement('canvas');
-        c.width = Math.max(400, Math.round(img.width * wPct * 2.5));
-        c.height = Math.max(90, Math.round(img.height * hPct * 2.5));
+        c.width = Math.max(520, Math.round(baseW * wPct * 3));
+        c.height = Math.max(120, Math.round(baseH * hPct * 3));
         const ctx = c.getContext('2d');
-        if (ctx) { ctx.filter = `${invert ? 'invert(1) ' : ''}grayscale(1) contrast(2.2) brightness(1.15)`; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
+        if (ctx) {
+          ctx.drawImage(img, baseX + baseW * xPct, baseY + baseH * yPct, baseW * wPct, baseH * hPct, 0, 0, c.width, c.height);
+          const id = ctx.getImageData(0, 0, c.width, c.height);
+          for (let i = 0; i < id.data.length; i += 4) {
+            let g = 0.299 * id.data[i] + 0.587 * id.data[i + 1] + 0.114 * id.data[i + 2];
+            if (invert) g = 255 - g;
+            g = Math.max(0, Math.min(255, (g - 128) * 1.6 + 135));
+            id.data[i] = id.data[i + 1] = id.data[i + 2] = g;
+          }
+          ctx.putImageData(id, 0, 0);
+        }
         const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
         return data.text;
       };
@@ -215,9 +229,13 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
                 )}
               </div>
             </div>
-          ) : snapshotUrl ? (
+                  ) : snapshotUrl ? (
             <div className="space-y-2">
-              <img src={snapshotUrl} alt="Captured" className="max-h-32 mx-auto rounded-lg border border-[#B5945B]" />
+              <div className="relative mx-auto w-44 aspect-[5/7] rounded-xl overflow-hidden border border-[#B5945B]">
+                <img src={snapshotUrl} alt="Captured" className="w-full h-full object-cover" />
+                <div className="absolute left-[7%] right-[22%] top-[4%] h-[11%] border border-dashed border-[#F5C767] pointer-events-none" />
+                <div className="absolute left-[5%] bottom-[4%] w-[46%] h-[10%] border border-dashed border-[#8EE4B5] pointer-events-none" />
+              </div>
               <div className="flex justify-center gap-2">
                 <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1.5 rounded-lg bg-[#241B17] border border-[#7C643E] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Live Camera</button>
                 <label className="px-3 py-1.5 rounded-lg bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] inline-flex items-center gap-1 cursor-pointer"><Upload className="w-3 h-3 text-[#F5C767]" /> Native Camera (HD)<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
