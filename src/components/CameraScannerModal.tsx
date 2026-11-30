@@ -44,10 +44,17 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); setScanningStatus(''); setCameraError(''); setSessionLog([]); }
   }, [isOpen]);
 
-  const triggerAutoFocus = async () => {
+   const triggerAutoFocus = async () => {
     const track = streamRef.current?.getVideoTracks().at(0);
     if (!track || !('applyConstraints' in track)) return;
-    try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }); } catch {}
+    try {
+      const caps = (track.getCapabilities?.() || {}) as { focusMode?: string[]; zoom?: { min: number; max: number } };
+      const adv: Record<string, unknown>[] = [];
+      if (caps.focusMode?.includes('single-shot')) adv.push({ focusMode: 'single-shot' });
+      if (caps.focusMode?.includes('continuous')) adv.push({ focusMode: 'continuous' });
+      if (caps.zoom && caps.zoom.max >= 1.8) adv.push({ zoom: Math.min(2, caps.zoom.max) });
+      if (adv.length) await track.applyConstraints({ advanced: adv as MediaTrackConstraintSet[] });
+    } catch {}
   };
 
   const toggleTorch = async () => {
