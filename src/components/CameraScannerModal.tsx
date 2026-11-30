@@ -132,35 +132,43 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
    const startCamera = async (overrideIdx?: number) => {
     setCameraError(''); setMatchedCard(null); stopCamera();
     try {
-      let temp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      let temp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
       const all = await navigator.mediaDevices.enumerateDevices();
       const backs = all.filter((d) => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
       const pool = backs.length ? backs : all.filter((d) => d.kind === 'videoinput');
       setRearDevices(pool);
-      let chosenIdx = overrideIdx ?? rearIdx;
-      if (overrideIdx === undefined && pool.length > 1) {
-        const mainIdx = pool.findIndex((d) => /camera2 0|back camera|wide/i.test(d.label) && !/ultra|tele|macro/i.test(d.label));
-        if (mainIdx >= 0) chosenIdx = mainIdx;
-      }
+      const chosenIdx = overrideIdx ?? rearIdx;
       setRearIdx(chosenIdx);
       const chosen = pool.at(chosenIdx);
-      if (chosen?.deviceId) {
+      if (overrideIdx !== undefined && chosen?.deviceId) {
         temp.getTracks().forEach((t) => t.stop());
-        temp = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: chosen.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        temp = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: chosen.deviceId }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
       }
-      streamRef.current = temp; setCameraActive(true); setTimeout(triggerAutoFocus, 350);
+      streamRef.current = temp; setCameraActive(true); setTimeout(triggerAutoFocus, 300);
     } catch { setCameraError('Camera unavailable — use Native Phone Camera below.'); }
   };
 
   const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setTorchOn(false); setCameraActive(false); };
 
-  const captureFrame = () => {
-    if (!videoRef.current) return;
-    const vw = videoRef.current.videoWidth || 1280; const vh = videoRef.current.videoHeight || 720;
-    const targetW = Math.min(vw, Math.round(vh * (5 / 7))); const sx = Math.round((vw - targetW) / 2);
-    const c = document.createElement('canvas'); c.width = targetW; c.height = vh;
-    c.getContext('2d')?.drawImage(videoRef.current, sx, 0, targetW, vh, 0, 0, targetW, vh);
-    const url = c.toDataURL('image/jpeg', 0.92);
+  const captureFrame = async () => {
+    const track = streamRef.current?.getVideoTracks().at(0);
+    let sourceImg: HTMLImageElement | HTMLVideoElement | null = videoRef.current;
+    let sw = videoRef.current?.videoWidth || 1280;
+    let sh = videoRef.current?.videoHeight || 720;
+    try {
+      if (track && 'ImageCapture' in window) {
+        const ic = new (window as unknown as { ImageCapture: new (t: MediaStreamTrack) => { takePhoto: () => Promise<Blob> } }).ImageCapture(track);
+        const blob = await ic.takePhoto();
+        const img = new Image();
+        await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = URL.createObjectURL(blob); });
+        sourceImg = img; sw = img.naturalWidth; sh = img.naturalHeight;
+      }
+    } catch { /* fallback to video frame */ }
+    if (!sourceImg) return;
+    const targetW = Math.min(sw, Math.round(sh * (5 / 7))); const sx = Math.round((sw - targetW) / 2);
+    const c = document.createElement('canvas'); c.width = targetW; c.height = sh;
+    c.getContext('2d')?.drawImage(sourceImg, sx, 0, targetW, sh, 0, 0, targetW, sh);
+    const url = c.toDataURL('image/jpeg', 0.95);
     if (!slingerMode) { setSnapshotUrl(url); stopCamera(); }
     recognizeFromImage(url);
   };
@@ -215,7 +223,7 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
           ) : (
             <div className="flex flex-wrap justify-center gap-2 py-2">
                             <button type="button" onClick={() => startCamera()} className="arcane-btn px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
-              <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer"><Upload className="w-4 h-4 text-[#F5C767]" /> Upload Photo<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
+                            <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer"><Upload className="w-4 h-4 text-[#F5C767]" /> Native Camera (HD)<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
             </div>
           )}
           {scanningStatus && <div className="text-[#F5C767] font-semibold inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {scanningStatus}</div>}
