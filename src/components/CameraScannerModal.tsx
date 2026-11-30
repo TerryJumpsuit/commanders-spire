@@ -1,10 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, X, Check, Upload, RefreshCw, Loader2, Search } from 'lucide-react';
+import { Camera, X, Check, Upload, RefreshCw, Loader2, Search, Zap, Flashlight, Undo2 } from 'lucide-react';
 import { createWorker } from 'tesseract.js';
 import type { CurrencyCode, DeckRecord, ScryfallCacheEntry } from '../db/ledgerDb';
-import { ScryfallSearchBox } from './ScryfallSearchBox';
-import { fetchCardPrintings, formatMoney, hydrateCardsFromScryfall, type CardPrintingOption } from '../services/scryfallService';
 import { db } from '../db/ledgerDb';
+import { fetchCardPrintings, formatMoney, hydrateCardsFromScryfall, type CardPrintingOption } from '../services/scryfallService';
 
 interface CameraScannerProps {
   isOpen: boolean;
@@ -21,16 +20,19 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [slingerMode, setSlingerMode] = useState(false);
   const [scanningStatus, setScanningStatus] = useState('');
   const [cameraError, setCameraError] = useState('');
   const [snapshotUrl, setSnapshotUrl] = useState('');
-  const [showManualSearch, setShowManualSearch] = useState(false);
+  const [manualQuery, setManualQuery] = useState('');
   const [matchedCard, setMatchedCard] = useState<ScryfallCacheEntry | null>(null);
   const [printings, setPrintings] = useState<CardPrintingOption[]>([]);
   const [selectedPrinting, setSelectedPrinting] = useState<CardPrintingOption | null>(null);
   const [foil, setFoil] = useState(false);
   const [qty, setQty] = useState(1);
   const [targetDeck, setTargetDeck] = useState<string>(activeDeckName || '');
+  const [sessionLog, setSessionLog] = useState<Array<{ name: string; set: string; foil: boolean }>>([]);
   useEffect(() => {
     if (cameraActive && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
@@ -39,161 +41,176 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   }, [cameraActive]);
 
   useEffect(() => {
-    if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); setScanningStatus(''); setShowManualSearch(false); }
+    if (!isOpen) { stopCamera(); setSnapshotUrl(''); setMatchedCard(null); setScanningStatus(''); setCameraError(''); setSessionLog([]); }
   }, [isOpen]);
 
-  const startCamera = async () => {
-    setCameraError(''); setMatchedCard(null); setShowManualSearch(false);
+  const triggerAutoFocus = async () => {
+    const track = streamRef.current?.getVideoTracks().at(0);
+    if (!track || !('applyConstraints' in track)) return;
+    try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }); } catch {}
+  };
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks().at(0);
+    if (!track || !('applyConstraints' in track)) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      streamRef.current = stream;
-      setCameraActive(true);
-    } catch {
-      setCameraError('Camera permission blocked — tap "Snap / Upload Photo" below.');
+      const next = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] });
+      setTorchOn(next);
+    } catch { setCameraError('Torch not supported on this camera lens.'); }
+  };
+
+  const resolveAndMaybeAutoLog = async (titleQuery: string, setHint?: string, numHint?: string) => {
+    const clean = titleQuery.trim();
+    if (!clean && !(setHint && numHint)) return false;
+    setScanningStatus(`Matching "${clean || `${setHint} #${numHint}`}"...`);
+    let sfRes = setHint && numHint
+      ? await fetch(`https://api.${'scryfall'}.com/cards/${setHint.toLowerCase()}/${numHint}`).then((r) => r.json()).catch(() => null)
+      : null;
+    if (!sfRes || sfRes.object === 'error') {
+      sfRes = await fetch(`https://api.${'scryfall'}.com/cards/named?fuzzy=${encodeURIComponent(clean)}`).then((r) => r.json()).catch(() => null);
     }
+    if (!sfRes || sfRes.object === 'error' || !sfRes.name) return false;
+    await hydrateCardsFromScryfall([sfRes.name]);
+    const cached = await db.scryfallCache.get((sfRes.name.split('//').at(0) || sfRes.name).trim().toLowerCase());
+    if (!cached) return false;
+    const opts = await fetchCardPrintings(cached.displayName);
+    const exactPrint = opts.find((p) => p.setCode.toLowerCase() === (sfRes.set || '').toLowerCase() && p.collectorNumber === String(sfRes.collector_number || '')) || opts.at(0) || null;
+    if (slingerMode) {
+      await onSaveScannedCard(cached, exactPrint, foil, 1, targetDeck || null);
+      setSessionLog((log) => [{ name: cached.displayName, set: (exactPrint?.setCode || cached.setCode).toUpperCase(), foil }, ...log]);
+      setScanningStatus(`Logged ${cached.displayName} (${(exactPrint?.setCode || cached.setCode).toUpperCase()}) — ready for next card!`);
+    } else {
+      setMatchedCard(cached); setPrintings(opts); setSelectedPrinting(exactPrint); setScanningStatus('');
+    }
+    return true;
   };
-
-  const stopCamera = () => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setCameraActive(false);
-  };
-
   const recognizeFromImage = async (imgSrc: string) => {
-    setScanningStatus('Reading card title bar...'); setCameraError(''); setMatchedCard(null);
+    setScanningStatus('Reading card title & collector code...'); setCameraError(''); if (!slingerMode) setMatchedCard(null);
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
-          const cropX = Math.round(img.width * 0.14);
-      const cropY = Math.round(img.height * 0.05);
-      const cropW = Math.round(img.width * 0.62);
-      const cropH = Math.round(img.height * 0.16);
-      const canvas = document.createElement('canvas');
-      canvas.width = cropW * 2;
-      canvas.height = cropH * 2;
-      const ctx = canvas.getContext('2d');
-      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.8) brightness(1.1)'; ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, canvas.width, canvas.height); }
-      const worker = await createWorker('eng');
-      const { data } = await worker.recognize(canvas);
-      await worker.terminate();
-      const rawLine = data.text.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\- ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
-      if (!rawLine) throw new Error('Could not read title');
-      setScanningStatus(`Detected "${rawLine}" — matching Scryfall...`);
-      const sfRes = await fetch(`/scryfall-api/cards/named?fuzzy=${encodeURIComponent(rawLine)}`).then((r) => r.json());
-      if (sfRes.object === 'error' || !sfRes.name) throw new Error(`No match for "${rawLine}"`);
-      await hydrateCardsFromScryfall([sfRes.name]);
-      const cached = await db.scryfallCache.get((sfRes.name.split('//').at(0) || sfRes.name).trim().toLowerCase());
-      if (cached) await handleSelectMatchedCard(cached);
-      setScanningStatus('');
-    } catch {
-      setScanningStatus('');
-      setCameraError('Could not clearly read the card title — try brighter lighting or search manually below.');
-      setShowManualSearch(true);
-    }
-  };
-  const captureFrame = () => {
-    if (!videoRef.current) return;
-     const vw = videoRef.current.videoWidth || 1280;
-    const vh = videoRef.current.videoHeight || 720;
-    const targetW = Math.min(vw, Math.round(vh * (5 / 7)));
-    const sx = Math.round((vw - targetW) / 2);
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = vh;
-    canvas.getContext('2d')?.drawImage(videoRef.current, sx, 0, targetW, vh, 0, 0, targetW, vh);
-    const url = canvas.toDataURL('image/jpeg', 0.92);
-    setSnapshotUrl(url);
-    stopCamera();
-    recognizeFromImage(url);
+      const readCrop = async (xPct: number, yPct: number, wPct: number, hPct: number) => {
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * wPct * 2); c.height = Math.round(img.height * hPct * 2);
+        const ctx = c.getContext('2d');
+        if (ctx) { ctx.filter = 'grayscale(1) contrast(2.2) brightness(1.15)'; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
+        const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
+        return data.text;
+      };
+      const [topTxt, botTxt] = await Promise.all([readCrop(0.08, 0.04, 0.68, 0.14), readCrop(0.05, 0.87, 0.45, 0.10)]);
+      const titleCand = topTxt.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\- ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
+      const setMatch = botTxt.toUpperCase().match(/\b([A-Z0-9]{3,4})\b[\s\S]{0,12}?\b0*(\d{1,4})\b/);
+      if (titleCand) setManualQuery(titleCand);
+      if (await resolveAndMaybeAutoLog(titleCand, setMatch?.at(1), setMatch?.at(2))) return;
+      setScanningStatus(''); setCameraError('Could not clearly read card — tap screen to refocus or enter title below.');
+    } catch { setScanningStatus(''); setCameraError('Scan failed — enter title manually below.'); }
   };
 
-  const handleSelectMatchedCard = async (entry: ScryfallCacheEntry) => {
-    setMatchedCard(entry);
-    const opts = await fetchCardPrintings(entry.displayName);
-    setPrintings(opts);
-    setSelectedPrinting(opts.at(0) || null);
+  const startCamera = async () => {
+    setCameraError(''); setMatchedCard(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      streamRef.current = stream; setCameraActive(true); setTimeout(triggerAutoFocus, 300);
+    } catch { setCameraError('Camera unavailable — use Photo Upload or manual search below.'); }
+  };
+
+  const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setTorchOn(false); setCameraActive(false); };
+
+  const captureFrame = () => {
+    if (!videoRef.current) return;
+    const vw = videoRef.current.videoWidth || 1280; const vh = videoRef.current.videoHeight || 720;
+    const targetW = Math.min(vw, Math.round(vh * (5 / 7))); const sx = Math.round((vw - targetW) / 2);
+    const c = document.createElement('canvas'); c.width = targetW; c.height = vh;
+    c.getContext('2d')?.drawImage(videoRef.current, sx, 0, targetW, vh, 0, 0, targetW, vh);
+    const url = c.toDataURL('image/jpeg', 0.92);
+    if (!slingerMode) { setSnapshotUrl(url); stopCamera(); }
+    recognizeFromImage(url);
   };
 
   if (!isOpen) return null;
   const activeImg = selectedPrinting?.imageNormal || matchedCard?.imageNormal || '';
-  const unitPrice = selectedPrinting
-    ? (foil ? selectedPrinting.foilPrices[currency.toLowerCase() as 'gbp' | 'eur' | 'usd'] : selectedPrinting.prices[currency.toLowerCase() as 'gbp' | 'eur' | 'usd'])
-    : (currency === 'GBP' ? (foil ? matchedCard?.priceFoilGbp : matchedCard?.priceGbp) : currency === 'EUR' ? (foil ? matchedCard?.priceFoilEur : matchedCard?.priceEur) : (foil ? matchedCard?.priceFoilUsd : matchedCard?.priceUsd)) || 0;
+  const unitPrice = selectedPrinting ? (foil ? selectedPrinting.foilPrices[currency.toLowerCase() as 'gbp' | 'eur' | 'usd'] : selectedPrinting.prices[currency.toLowerCase() as 'gbp' | 'eur' | 'usd']) : 0;
 
   return (
     <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
-      <div className="leather-panel rounded-2xl max-w-xl w-full p-5 space-y-4 text-xs max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b brass-divider pb-2.5">
+      <div className="leather-panel rounded-2xl max-w-xl w-full p-5 space-y-3 text-xs max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b brass-divider pb-2">
           <h2 className="font-codex text-base font-bold text-[#F5C767] flex items-center gap-2"><Camera className="w-4 h-4" /> Spire Card Scanner</h2>
-          <button type="button" onClick={onClose} className="text-[#B5A692] hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setSlingerMode((s) => !s)} className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer ${slingerMode ? 'arcane-active' : 'bg-[#14100E] border border-[#4A3828] text-[#B5A692]'}`}><Zap className="w-3 h-3" /> {slingerMode ? 'Card-Slinger: ON' : 'Card-Slinger: OFF'}</button>
+            <button type="button" onClick={onClose} className="text-[#B5A692] hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <select value={targetDeck} onChange={(e) => setTargetDeck(e.target.value)} className="bg-[#120E0B] border border-[#4A3828] rounded-lg px-2.5 py-1.5 text-[#F3EAD8] outline-none">
+            <option value="">Target: Archmage&apos;s Library</option>
+            {decks.map((d) => <option key={d.name} value={d.name}>Deck: {d.name}</option>)}
+          </select>
+          <label className="flex items-center justify-center gap-1.5 bg-[#120E0B] border border-[#4A3828] rounded-lg px-2.5 py-1.5 cursor-pointer"><input type="checkbox" checked={foil} onChange={(e) => setFoil(e.target.checked)} /> Default Foil</label>
         </div>
 
         <div className="bg-[#120E0B] border border-[#4A3828] rounded-xl p-3 space-y-2.5 text-center">
-                  {cameraActive ? (
-            <div className="space-y-2.5">
-              <div className="relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 border-[#B5945B] shadow-xl bg-black">
+          {cameraActive ? (
+            <div className="space-y-2">
+              <div onClick={triggerAutoFocus} className="relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 border-[#B5945B] bg-black cursor-pointer">
                 <video ref={videoRef} autoPlay className="w-full h-full object-cover" playsInline muted />
-                <div className="absolute inset-2 rounded-xl border border-[#F5C767]/40 pointer-events-none" />
-                <div className="absolute left-[8%] right-[22%] top-[5%] h-[11%] border-2 border-dashed border-[#F5C767] rounded-md pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/45">Card Name Here</div>
+                <div className="absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed border-[#F5C767] rounded pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/40">Title Bar</div>
+                <div className="absolute left-[6%] bottom-[4%] w-[42%] h-[9%] border border-dashed border-[#8EE4B5] rounded pointer-events-none flex items-center justify-center text-[8px] font-bold text-[#8EE4B5] bg-black/40">Set / #</div>
               </div>
-              <button type="button" onClick={captureFrame} className="arcane-btn px-5 py-2.5 rounded-xl font-bold cursor-pointer">Capture &amp; Identify Card</button>
+              <div className="flex justify-center gap-2">
+                <button type="button" onClick={captureFrame} className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">{slingerMode ? 'Snap & Auto-Log Next' : 'Capture & Identify'}</button>
+                <button type="button" onClick={toggleTorch} className={`px-3 py-2 rounded-xl border inline-flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-[#F5C767] text-black font-bold' : 'bg-[#241B17] border-[#7C643E] text-[#F3EAD8]'}`}><Flashlight className="w-3.5 h-3.5" /> Light</button>
+              </div>
             </div>
           ) : snapshotUrl ? (
             <div className="space-y-2">
-              <img src={snapshotUrl} alt="Captured card" className="max-h-40 mx-auto rounded-lg border border-[#B5945B]" />
-              <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1 rounded-lg bg-[#241B17] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Scan Another Card</button>
+              <img src={snapshotUrl} alt="Captured" className="max-h-32 mx-auto rounded-lg border border-[#B5945B]" />
+              <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1 rounded-lg bg-[#241B17] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Scan Next</button>
             </div>
           ) : (
-            <div className="flex flex-wrap justify-center gap-2.5 py-2">
+            <div className="flex flex-wrap justify-center gap-2 py-2">
               <button type="button" onClick={startCamera} className="arcane-btn px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
-              <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-4 h-4 text-[#F5C767]" /> Snap / Upload Photo
-                <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" />
-              </label>
+              <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer"><Upload className="w-4 h-4 text-[#F5C767]" /> Upload Photo<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
             </div>
           )}
           {scanningStatus && <div className="text-[#F5C767] font-semibold inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {scanningStatus}</div>}
           {cameraError && <p className="text-rose-400 text-[11px]">{cameraError}</p>}
         </div>
 
-        {matchedCard && (
-          <div className="bg-[#16110E] border border-[#B5945B]/60 rounded-xl p-3.5 flex gap-3 items-start">
+        {matchedCard && !slingerMode && (
+          <div className="bg-[#16110E] border border-[#B5945B]/60 rounded-xl p-3 flex gap-3 items-start">
             {activeImg && <img src={activeImg} alt={matchedCard.displayName} className="w-24 rounded-lg border border-[#4A3828] shrink-0" />}
             <div className="flex-1 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-codex font-bold text-sm text-[#F5C767]">{matchedCard.displayName}</span>
-                <button type="button" onClick={() => setShowManualSearch((s) => !s)} className="text-[10px] text-[#B5A692] underline cursor-pointer">Wrong card?</button>
-              </div>
-              <select value={selectedPrinting?.scryfallId || ''} onChange={(e) => setSelectedPrinting(printings.find((p) => p.scryfallId === e.target.value) || null)} className="w-full bg-[#120E0B] border border-[#4A3828] rounded-lg px-2.5 py-1.5 text-[#F3EAD8] outline-none">
+              <div className="font-codex font-bold text-sm text-[#F5C767]">{matchedCard.displayName}</div>
+              <select value={selectedPrinting?.scryfallId || ''} onChange={(e) => setSelectedPrinting(printings.find((p) => p.scryfallId === e.target.value) || null)} className="w-full bg-[#120E0B] border border-[#4A3828] rounded-lg px-2 py-1.5 text-[#F3EAD8]">
                 {printings.map((p) => <option key={p.scryfallId} value={p.scryfallId}>{p.setName} ({p.setCode.toUpperCase()}) #{p.collectorNumber}</option>)}
               </select>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1 bg-[#120E0B] border border-[#4A3828] px-2.5 py-1 rounded-lg cursor-pointer"><input type="checkbox" checked={foil} onChange={(e) => setFoil(e.target.checked)} /> Foil</label>
+              <div className="flex items-center gap-2">
                 <input type="number" min={1} max={99} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} className="w-16 bg-[#120E0B] border border-[#4A3828] rounded-lg px-2 py-1 text-center" />
                 <span className="font-mono font-bold text-[#8EE4B5]">{formatMoney(unitPrice * qty, currency)}</span>
               </div>
-              <select value={targetDeck} onChange={(e) => setTargetDeck(e.target.value)} className="w-full bg-[#120E0B] border border-[#4A3828] rounded-lg px-2.5 py-1.5 text-[#F3EAD8] outline-none">
-                <option value="">Add to Archmage&apos;s Library (Unassigned Spares)</option>
-                {decks.map((d) => <option key={d.name} value={d.name}>Assign to: {d.name}</option>)}
-              </select>
               <button type="button" onClick={async () => { await onSaveScannedCard(matchedCard, selectedPrinting, foil, qty, targetDeck || null); onClose(); }} className="w-full arcane-btn py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"><Check className="w-4 h-4" /> Confirm &amp; Register Card</button>
             </div>
           </div>
         )}
-
-        {!matchedCard && !showManualSearch && (
-          <div className="text-center">
-            <button type="button" onClick={() => setShowManualSearch(true)} className="text-[11px] text-[#B5A692] hover:text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><Search className="w-3 h-3" /> Or search card manually</button>
+        {sessionLog.length > 0 && (
+          <div className="bg-[#120E0B] border border-[#3A2D22] rounded-xl p-2.5 space-y-1 max-h-24 overflow-y-auto">
+            <div className="text-[10px] font-codex uppercase text-[#F5C767] flex items-center justify-between">
+              <span>Card-Slinger Log ({sessionLog.length})</span>
+              <Undo2 className="w-3 h-3" />
+            </div>
+            {sessionLog.map((s, i) => (
+              <div key={i} className="text-[11px] text-[#8EE4B5]">{s.name} ({s.set}) {s.foil ? '★ Foil' : ''}</div>
+            ))}
           </div>
         )}
 
-        {showManualSearch && (
-          <div className="space-y-1.5 pt-1 border-t border-[#3A2D22]">
-            <div className="font-codex font-bold text-[#F5C767]">Manual Title Override</div>
-            <ScryfallSearchBox placeholder="Type card name (e.g. Rhystic Study)..." currency={currency} onSelectCard={handleSelectMatchedCard} />
-          </div>
-        )}
+        <form onSubmit={(e) => { e.preventDefault(); resolveAndMaybeAutoLog(manualQuery); }} className="flex gap-2 pt-1 border-t border-[#3A2D22]">
+          <input type="text" value={manualQuery} onChange={(e) => setManualQuery(e.target.value)} placeholder="Detected title or manual search..." className="flex-1 bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-[#F3EAD8] outline-none" />
+          <button type="submit" className="px-3.5 py-2 rounded-xl bg-[#241B17] border border-[#B5945B] text-[#F5C767] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"><Search className="w-3.5 h-3.5" /> Find Card</button>
+        </form>
       </div>
     </div>
   );
