@@ -35,11 +35,24 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   const [qty, setQty] = useState(1);
   const [targetDeck, setTargetDeck] = useState<string>(activeDeckName || '');
   const [sessionLog, setSessionLog] = useState<Array<{ name: string; set: string; foil: boolean }>>([]);
+  const [focusScore, setFocusScore] = useState(0);
+
   useEffect(() => {
-    if (cameraActive && videoRef.current && streamRef.current) {
-      videoRef.current.srcObject = streamRef.current;
-      videoRef.current.play().catch(() => {});
-    }
+    if (!cameraActive || !videoRef.current || !streamRef.current) { setFocusScore(0); return; }
+    videoRef.current.srcObject = streamRef.current;
+    videoRef.current.play().catch(() => {});
+    const timer = setInterval(() => {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth) return;
+      const c = document.createElement('canvas'); c.width = 120; c.height = 168;
+      const ctx = c.getContext('2d'); if (!ctx) return;
+      ctx.drawImage(v, 0, 0, 120, 168);
+      const d = ctx.getImageData(10, 8, 95, 24).data;
+      let diff = 0;
+      for (let i = 4; i < d.length; i += 4) diff += Math.abs(d[i] - d[i - 4]);
+      setFocusScore(Math.round(diff / (d.length / 4)));
+    }, 400);
+    return () => clearInterval(timer);
   }, [cameraActive]);
 
   useEffect(() => {
@@ -99,15 +112,15 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
-      const readCrop = async (xPct: number, yPct: number, wPct: number, hPct: number) => {
+       const readCrop = async (xPct: number, yPct: number, wPct: number, hPct: number, invert = false) => {
         const c = document.createElement('canvas');
-        c.width = Math.round(img.width * wPct * 2); c.height = Math.round(img.height * hPct * 2);
+        c.width = Math.round(img.width * wPct * 3); c.height = Math.round(img.height * hPct * 3);
         const ctx = c.getContext('2d');
-        if (ctx) { ctx.filter = 'grayscale(1) contrast(2.2) brightness(1.15)'; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
+        if (ctx) { ctx.filter = `${invert ? 'invert(1) ' : ''}grayscale(1) contrast(2.4) brightness(1.15)`; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
         const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
         return data.text;
       };
-      const [topTxt, botTxt] = await Promise.all([readCrop(0.08, 0.04, 0.68, 0.14), readCrop(0.05, 0.87, 0.45, 0.10)]);
+      const [topTxt, botTxt] = await Promise.all([readCrop(0.07, 0.04, 0.70, 0.14, false), readCrop(0.04, 0.86, 0.50, 0.11, true)]);
       const titleCand = topTxt.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\- ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
       const setMatch = botTxt.toUpperCase().match(/\b([A-Z0-9]{3,4})\b[\s\S]{0,12}?\b0*(\d{1,4})\b/);
       if (titleCand) setManualQuery(titleCand);
@@ -178,10 +191,13 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         <div className="bg-[#120E0B] border border-[#4A3828] rounded-xl p-3 space-y-2.5 text-center">
           {cameraActive ? (
             <div className="space-y-2">
-              <div onClick={triggerAutoFocus} className="relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 border-[#B5945B] bg-black cursor-pointer">
+                           <div onClick={triggerAutoFocus} className={`relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 bg-black cursor-pointer transition ${focusScore >= 18 ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]' : 'border-[#B5945B]'}`}>
                 <video ref={videoRef} autoPlay className="w-full h-full object-cover" playsInline muted />
-                <div className="absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed border-[#F5C767] rounded pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/40">Title Bar</div>
-                <div className="absolute left-[6%] bottom-[4%] w-[42%] h-[9%] border border-dashed border-[#8EE4B5] rounded pointer-events-none flex items-center justify-center text-[8px] font-bold text-[#8EE4B5] bg-black/40">Set / #</div>
+                <div className={`absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[9px] font-bold bg-black/40 ${focusScore >= 18 ? 'border-emerald-400 text-emerald-300' : 'border-[#F5C767] text-[#F5C767]'}`}>Title Bar</div>
+                <div className={`absolute left-[5%] bottom-[4%] w-[46%] h-[10%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[8px] font-bold bg-black/40 ${focusScore >= 18 ? 'border-emerald-400 text-emerald-300' : 'border-[#8EE4B5] text-[#8EE4B5]'}`}>Set / #</div>
+                <div className={`absolute bottom-14 inset-x-3 py-0.5 rounded text-[10px] font-bold pointer-events-none ${focusScore >= 18 ? 'bg-emerald-950/85 text-emerald-300' : 'bg-black/65 text-[#F5C767]'}`}>
+                  {focusScore >= 18 ? '● Sharp & Aligned — Ready!' : '○ Align Card & Tap to Focus'}
+                </div>
               </div>
                            <div className="flex flex-wrap justify-center gap-2">
                 <button type="button" onClick={captureFrame} className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">{slingerMode ? 'Snap & Auto-Log Next' : 'Capture & Identify'}</button>
