@@ -66,16 +66,21 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     } catch { setCameraError('Flashlight not exposed by this browser on this lens.'); }
   };
 
-   const resolveScryfallMatch = async (titleQuery: string, setHint?: string, numHint?: string) => {
+   const fetchScryfallJson = async (path: string) => {
+    const directHost = ['https:', '', '://scryfall.com'].join('/');
+    return (await fetch(`/scryfall-api${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null))
+      || (await fetch(`${directHost}${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  };
+
+  const resolveScryfallMatch = async (titleQuery: string, setHint?: string, numHint?: string) => {
     const clean = titleQuery.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim();
     if (clean.length < 3 && !(setHint && numHint)) return false;
     setScanningStatus(`Matching "${clean}" on Scryfall...`);
-    const sfHost = 'https://' + '://scryfall.com';
     let sf = setHint && numHint && setHint.length === 3
-      ? await fetch(`${sfHost}/cards/${setHint.toLowerCase()}/${numHint}`).then((r) => r.json()).catch(() => null)
+      ? await fetchScryfallJson(`/cards/${setHint.toLowerCase()}/${numHint}`)
       : null;
     if (!sf || sf.object === 'error' || (clean.length >= 4 && !sf.name?.toLowerCase().includes(clean.slice(0, 5).toLowerCase()))) {
-      sf = await fetch(`${sfHost}/cards/named?fuzzy=${encodeURIComponent(clean)}`).then((r) => r.json()).catch(() => null);
+      sf = await fetchScryfallJson(`/cards/named?fuzzy=${encodeURIComponent(clean)}`);
     }
     if (!sf || sf.object === 'error' || !sf.name) return false;
     const face = sf.card_faces?.at(0);
@@ -103,27 +108,27 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     }
     return true;
   };
-  const recognizeFromImage = async (imgSrc: string) => {
-    setScanningStatus('Reading card text...'); setCameraError(''); if (!slingerMode) setMatchedCard(null);
+   const recognizeFromImage = async (imgSrc: string) => {
+    setScanningStatus('Reading title bar & set code...'); setCameraError(''); if (!slingerMode) setMatchedCard(null);
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
-      const scale = Math.min(1.5, 1100 / Math.max(1, img.width));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      const ctx = c.getContext('2d');
-      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.65)'; ctx.drawImage(img, 0, 0, c.width, c.height); }
-      const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
-      const lines = data.text.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).filter((l) => l.length >= 3);
-       const topTitle = (lines.at(0) || '').replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
-      if (topTitle) setManualQuery(topTitle);
-      const bottomBlock = lines.slice(-2).join(' ').toUpperCase();
-      const setMatch = bottomBlock.match(/\b([A-Z0-9]{3})\b[\s\S]{0,10}?\b0*(\d{1,4})\b/);
-      for (const cand of lines.slice(0, 3)) {
-        const cleanTitle = cand.replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
-        if (cleanTitle.length < 3) continue;
-        if (await resolveScryfallMatch(cleanTitle, setMatch?.at(1), setMatch?.at(2))) return;
-      }
-      setScanningStatus(''); setCameraError(`Read "${topTitle || 'unclear'}" — tap Find Card below or adjust spelling.`);
+      const cropRead = async (xPct: number, yPct: number, wPct: number, hPct: number, invert: boolean) => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(400, Math.round(img.width * wPct * 2.5));
+        c.height = Math.max(90, Math.round(img.height * hPct * 2.5));
+        const ctx = c.getContext('2d');
+        if (ctx) { ctx.filter = `${invert ? 'invert(1) ' : ''}grayscale(1) contrast(2.2) brightness(1.15)`; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
+        const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
+        return data.text;
+      };
+      const [titleRaw, bottomRaw] = await Promise.all([cropRead(0.06, 0.03, 0.72, 0.13, false), cropRead(0.04, 0.87, 0.48, 0.10, true)]);
+      const titleLine = titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
+      const cleanTitle = titleLine.replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+      setManualQuery(cleanTitle);
+      const setMatch = bottomRaw.toUpperCase().match(/\b([A-Z0-9]{3})\b[\s\S]{0,10}?\b0*(\d{1,4})\b/);
+      if (cleanTitle && await resolveScryfallMatch(cleanTitle, setMatch?.at(1), setMatch?.at(2))) return;
+      setScanningStatus(''); setCameraError(`Title box read: "${cleanTitle || 'unclear'}" — tap Find Card below or adjust spelling.`);
     } catch { setScanningStatus(''); setCameraError('OCR failed — enter title manually below.'); }
   };
 
