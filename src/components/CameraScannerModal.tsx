@@ -138,23 +138,23 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
       const worker = await createWorker('eng');
       const readBox = async (x: number, y: number, w: number, h: number, inv: boolean) =>
         (await worker.recognize(await cropRead(x, y, w, h, inv))).data.text;
-      const titleNorm = await readBox(0.07, 0.04, 0.71, 0.11, false);
-      const titleInv = await readBox(0.07, 0.04, 0.71, 0.11, true);
-      const bottomInv = await readBox(0.05, 0.86, 0.46, 0.10, true);
-      const bottomNorm = await readBox(0.05, 0.86, 0.46, 0.10, false);
+          const titleNorm = await readBox(0.07, 0.035, 0.68, 0.085, false);
+      const titleInv = await readBox(0.07, 0.035, 0.68, 0.085, true);
+      const bottomInv = await readBox(0.04, 0.88, 0.24, 0.09, true);
+      const bottomNorm = await readBox(0.04, 0.88, 0.24, 0.09, false);
       await worker.terminate();
       const typeWords = /^(sorcery|instant|creature|artifact|enchantment|land|planeswalker|legendary|tribal)\b/i;
-      const pickTitle = (raw: string) => raw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim())
-        .find((l) => /[a-zA-Z]{3,}/.test(l) && !typeWords.test(l)) || '';
-      const candidates = [pickTitle(titleNorm), pickTitle(titleInv)].filter(Boolean)
-        .sort((a, b) => (b.match(/[a-z]{2,}/g)?.length || 0) - (a.match(/[a-z]{2,}/g)?.length || 0));
-      const cleanTitle = (candidates.at(0) || '').replace(/s's\b/gi, "'s").replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+      const scrub = (s: string) => s.replace(/[^a-zA-Z,'\-/ ]/g, ' ').split(/\s+/)
+        .filter((w) => w.length >= 3 || /^(of|to|in|on|at|by|or|an|as|is|it|my|no|up|we|a|i)$/i.test(w)).join(' ')
+        .replace(/s's\b/gi, "'s").trim();
+      const cleanTitle = [titleNorm, titleInv].flatMap((raw) => raw.split('\n').map(scrub))
+        .find((l) => l.length >= 3 && l.length <= 36 && !typeWords.test(l)) || '';
       setManualQuery(cleanTitle);
       const bUp = `${bottomInv}\n${bottomNorm}`.toUpperCase().replace(/[^A-Z0-9/\s]/g, ' ');
-      const numFirst = bUp.match(/\b0*(\d{1,4})(?:\/\d{1,4})?\s+([A-Z0-9]{3})\b/);
-      const setFirst = bUp.match(/\b([A-Z0-9]{3})\s+0*(\d{1,4})\b/);
-      const setCode = numFirst?.at(2) || setFirst?.at(1);
-      const colNum = numFirst?.at(1) || setFirst?.at(2);
+      const langAnchor = bUp.match(/\b([A-Z0-9]{3})\s+(?:EN|JP|DE|FR|ES|IT|PT|RU|KO|CS|CT)\b/);
+      const numMatch = bUp.match(/\b0*(\d{1,4})\s*\/\s*\d{2,4}\b/) || bUp.match(/\b0*(\d{1,4})\b/);
+      const setCode = langAnchor?.at(1) || bUp.match(/\b(?!EN\b|JP\b|DE\b|FR\b)([A-Z0-9]{3})\b/)?.at(1);
+      const colNum = numMatch?.at(1);
       if ((cleanTitle || (setCode && colNum)) && await resolveScryfallMatch(cleanTitle, setCode, colNum)) return;
       setScanningStatus('');
       setCameraError(`Read title "${cleanTitle || '?'}" | code "${setCode || '?'} #${colNum || '?'}" — edit & tap Find Card.`);
@@ -219,8 +219,8 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
             <div className="space-y-2">
                            <div className={`relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 bg-black transition ${focusScore >= 16 ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]' : 'border-[#B5945B]'}`}>
                 <video ref={videoRef} autoPlay className="w-full h-full object-cover" playsInline muted />
-                <div className={`absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[9px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#F5C767] text-[#F5C767]'}`}>Title Bar</div>
-                <div className={`absolute left-[5%] bottom-[4%] w-[46%] h-[10%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[8px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#8EE4B5] text-[#8EE4B5]'}`}>Set / #</div>
+                             <div className={`absolute left-[7%] w-[68%] top-[3.5%] h-[8.5%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[9px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#F5C767] text-[#F5C767]'}`}>Title Bar</div>
+                <div className={`absolute left-[4%] bottom-[3%] w-[24%] h-[9%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[8px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#8EE4B5] text-[#8EE4B5]'}`}>Set/#</div>
                 <div className={`absolute bottom-14 inset-x-3 py-0.5 rounded text-[10px] font-bold pointer-events-none ${focusScore >= 16 ? 'bg-emerald-950/85 text-emerald-300' : 'bg-black/65 text-[#F5C767]'}`}>
                   {focusScore >= 16 ? '● Card Aligned & Sharp — Snap Now!' : '○ Align Card Title & Bottom Set Box'}
                 </div>
