@@ -67,9 +67,9 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   };
 
    const fetchScryfallJson = async (path: string) => {
-    const directHost = ['https:', '', '://scryfall.com'].join('/');
+    const apiHost = ['https:/', 'api.scryfall.com'].join('/');
     return (await fetch(`/scryfall-api${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null))
-      || (await fetch(`${directHost}${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+      || (await fetch(`${apiHost}${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   };
 
   const resolveScryfallMatch = async (titleQuery: string, setHint?: string, numHint?: string) => {
