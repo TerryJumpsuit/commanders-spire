@@ -19,8 +19,10 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
+   const [cameraActive, setCameraActive] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [rearDevices, setRearDevices] = useState<MediaDeviceInfo[]>([]);
+  const [rearIdx, setRearIdx] = useState(0);
   const [slingerMode, setSlingerMode] = useState(false);
   const [scanningStatus, setScanningStatus] = useState('');
   const [cameraError, setCameraError] = useState('');
@@ -114,12 +116,27 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     } catch { setScanningStatus(''); setCameraError('Scan failed — enter title manually below.'); }
   };
 
-  const startCamera = async () => {
-    setCameraError(''); setMatchedCard(null);
+   const startCamera = async (overrideIdx?: number) => {
+    setCameraError(''); setMatchedCard(null); stopCamera();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      streamRef.current = stream; setCameraActive(true); setTimeout(triggerAutoFocus, 300);
-    } catch { setCameraError('Camera unavailable — use Photo Upload or manual search below.'); }
+      let temp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const backs = all.filter((d) => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label));
+      const pool = backs.length ? backs : all.filter((d) => d.kind === 'videoinput');
+      setRearDevices(pool);
+      let chosenIdx = overrideIdx ?? rearIdx;
+      if (overrideIdx === undefined && pool.length > 1) {
+        const mainIdx = pool.findIndex((d) => /camera2 0|back camera|wide/i.test(d.label) && !/ultra|tele|macro/i.test(d.label));
+        if (mainIdx >= 0) chosenIdx = mainIdx;
+      }
+      setRearIdx(chosenIdx);
+      const chosen = pool.at(chosenIdx);
+      if (chosen?.deviceId) {
+        temp.getTracks().forEach((t) => t.stop());
+        temp = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: chosen.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      }
+      streamRef.current = temp; setCameraActive(true); setTimeout(triggerAutoFocus, 350);
+    } catch { setCameraError('Camera unavailable — use Native Phone Camera below.'); }
   };
 
   const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setTorchOn(false); setCameraActive(false); };
@@ -166,9 +183,12 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
                 <div className="absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed border-[#F5C767] rounded pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/40">Title Bar</div>
                 <div className="absolute left-[6%] bottom-[4%] w-[42%] h-[9%] border border-dashed border-[#8EE4B5] rounded pointer-events-none flex items-center justify-center text-[8px] font-bold text-[#8EE4B5] bg-black/40">Set / #</div>
               </div>
-              <div className="flex justify-center gap-2">
+                           <div className="flex flex-wrap justify-center gap-2">
                 <button type="button" onClick={captureFrame} className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">{slingerMode ? 'Snap & Auto-Log Next' : 'Capture & Identify'}</button>
                 <button type="button" onClick={toggleTorch} className={`px-3 py-2 rounded-xl border inline-flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-[#F5C767] text-black font-bold' : 'bg-[#241B17] border-[#7C643E] text-[#F3EAD8]'}`}><Flashlight className="w-3.5 h-3.5" /> Light</button>
+                {rearDevices.length > 1 && (
+                  <button type="button" onClick={() => startCamera((rearIdx + 1) % rearDevices.length)} className="px-3 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] cursor-pointer">Lens {(rearIdx % rearDevices.length) + 1}/{rearDevices.length}</button>
+                )}
               </div>
             </div>
           ) : snapshotUrl ? (
@@ -178,7 +198,7 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
             </div>
           ) : (
             <div className="flex flex-wrap justify-center gap-2 py-2">
-              <button type="button" onClick={startCamera} className="arcane-btn px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
+                            <button type="button" onClick={() => startCamera()} className="arcane-btn px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"><Camera className="w-4 h-4" /> Open Live Camera</button>
               <label className="px-4 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] font-semibold inline-flex items-center gap-1.5 cursor-pointer"><Upload className="w-4 h-4 text-[#F5C767]" /> Upload Photo<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
             </div>
           )}
