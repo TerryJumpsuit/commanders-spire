@@ -35,11 +35,21 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   const [qty, setQty] = useState(1);
   const [targetDeck, setTargetDeck] = useState<string>(activeDeckName || '');
   const [sessionLog, setSessionLog] = useState<Array<{ name: string; set: string; foil: boolean }>>([]);
+   const [focusScore, setFocusScore] = useState(0);
   useEffect(() => {
-    if (cameraActive && videoRef.current && streamRef.current) {
-      videoRef.current.srcObject = streamRef.current;
-      videoRef.current.play().catch(() => {});
-    }
+    if (!cameraActive || !videoRef.current || !streamRef.current) { setFocusScore(0); return; }
+    videoRef.current.srcObject = streamRef.current;
+    videoRef.current.play().catch(() => {});
+    const t = setInterval(() => {
+      const v = videoRef.current; if (!v || !v.videoWidth) return;
+      const c = document.createElement('canvas'); c.width = 120; c.height = 168;
+      const ctx = c.getContext('2d'); if (!ctx) return;
+      ctx.drawImage(v, 0, 0, 120, 168);
+      const d = ctx.getImageData(10, 8, 95, 24).data;
+      let diff = 0; for (let i = 4; i < d.length; i += 4) diff += Math.abs(d[i] - d[i - 4]);
+      setFocusScore(Math.round(diff / (d.length / 4)));
+    }, 350);
+    return () => clearInterval(t);
   }, [cameraActive]);
 
   useEffect(() => {
@@ -56,14 +66,16 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     } catch { setCameraError('Flashlight not exposed by this browser on this lens.'); }
   };
 
-  const resolveScryfallMatch = async (titleQuery: string, setHint?: string, numHint?: string) => {
-    const clean = titleQuery.trim();
-    if (!clean && !(setHint && numHint)) return false;
-    setScanningStatus(`Querying Scryfall for "${clean || `${setHint} #${numHint}`}"...`);
-    const base = ['https:/', '://scryfall.com'].join('/');
-    let sf = setHint && numHint ? await fetch(`${base}/cards/${setHint.toLowerCase()}/${numHint}`).then((r) => r.json()).catch(() => null) : null;
-    if (!sf || sf.object === 'error') {
-      sf = await fetch(`${base}/cards/named?fuzzy=${encodeURIComponent(clean)}`).then((r) => r.json()).catch(() => null);
+   const resolveScryfallMatch = async (titleQuery: string, setHint?: string, numHint?: string) => {
+    const clean = titleQuery.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim();
+    if (clean.length < 3 && !(setHint && numHint)) return false;
+    setScanningStatus(`Matching "${clean}" on Scryfall...`);
+    const sfHost = 'https://' + '://scryfall.com';
+    let sf = setHint && numHint && setHint.length === 3
+      ? await fetch(`${sfHost}/cards/${setHint.toLowerCase()}/${numHint}`).then((r) => r.json()).catch(() => null)
+      : null;
+    if (!sf || sf.object === 'error' || (clean.length >= 4 && !sf.name?.toLowerCase().includes(clean.slice(0, 5).toLowerCase()))) {
+      sf = await fetch(`${sfHost}/cards/named?fuzzy=${encodeURIComponent(clean)}`).then((r) => r.json()).catch(() => null);
     }
     if (!sf || sf.object === 'error' || !sf.name) return false;
     const face = sf.card_faces?.at(0);
@@ -102,15 +114,16 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
       if (ctx) { ctx.filter = 'grayscale(1) contrast(1.65)'; ctx.drawImage(img, 0, 0, c.width, c.height); }
       const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
       const lines = data.text.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).filter((l) => l.length >= 3);
-      const bottomBlock = lines.slice(-4).join(' ').toUpperCase();
-      const setMatch = bottomBlock.match(/\b([A-Z0-9]{3,4})\b[\s\S]{0,14}?\b0*(\d{1,4})\b/);
-      for (const cand of lines.slice(0, 5)) {
+       const topTitle = (lines.at(0) || '').replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+      if (topTitle) setManualQuery(topTitle);
+      const bottomBlock = lines.slice(-2).join(' ').toUpperCase();
+      const setMatch = bottomBlock.match(/\b([A-Z0-9]{3})\b[\s\S]{0,10}?\b0*(\d{1,4})\b/);
+      for (const cand of lines.slice(0, 3)) {
         const cleanTitle = cand.replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
         if (cleanTitle.length < 3) continue;
-        setManualQuery(cleanTitle);
         if (await resolveScryfallMatch(cleanTitle, setMatch?.at(1), setMatch?.at(2))) return;
       }
-      setScanningStatus(''); setCameraError(`OCR read: "${lines.slice(0, 2).join(' / ') || 'no text'}" — edit title below & tap Find Card.`);
+      setScanningStatus(''); setCameraError(`Read "${topTitle || 'unclear'}" — tap Find Card below or adjust spelling.`);
     } catch { setScanningStatus(''); setCameraError('OCR failed — enter title manually below.'); }
   };
 
@@ -170,15 +183,17 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         <div className="bg-[#120E0B] border border-[#4A3828] rounded-xl p-3 space-y-2.5 text-center">
           {cameraActive ? (
             <div className="space-y-2">
-              <div className="relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 border-[#B5945B] bg-black">
+                           <div className={`relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 bg-black transition ${focusScore >= 16 ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]' : 'border-[#B5945B]'}`}>
                 <video ref={videoRef} autoPlay className="w-full h-full object-cover" playsInline muted />
-                <div className="absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed border-[#F5C767] rounded pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/40">Title Bar</div>
-                <div className="absolute left-[5%] bottom-[4%] w-[46%] h-[10%] border border-dashed border-[#8EE4B5] rounded pointer-events-none flex items-center justify-center text-[8px] font-bold text-[#8EE4B5] bg-black/40">Set / #</div>
+                <div className={`absolute left-[7%] right-[22%] top-[4%] h-[11%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[9px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#F5C767] text-[#F5C767]'}`}>Title Bar</div>
+                <div className={`absolute left-[5%] bottom-[4%] w-[46%] h-[10%] border-2 border-dashed rounded pointer-events-none flex items-center justify-center text-[8px] font-bold bg-black/40 ${focusScore >= 16 ? 'border-emerald-400 text-emerald-300' : 'border-[#8EE4B5] text-[#8EE4B5]'}`}>Set / #</div>
+                <div className={`absolute bottom-14 inset-x-3 py-0.5 rounded text-[10px] font-bold pointer-events-none ${focusScore >= 16 ? 'bg-emerald-950/85 text-emerald-300' : 'bg-black/65 text-[#F5C767]'}`}>
+                  {focusScore >= 16 ? '● Card Aligned & Sharp — Snap Now!' : '○ Align Card Title & Bottom Set Box'}
+                </div>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
                 <button type="button" onClick={captureFrame} className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">{slingerMode ? 'Snap & Auto-Log Next' : 'Capture & Identify'}</button>
                 <button type="button" onClick={toggleTorch} className={`px-3 py-2 rounded-xl border inline-flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-[#F5C767] text-black font-bold' : 'bg-[#241B17] border-[#7C643E] text-[#F3EAD8]'}`}><Flashlight className="w-3.5 h-3.5" /> Light</button>
-                {rearDevices.length > 1 && <button type="button" onClick={() => startCamera((rearIdx + 1) % rearDevices.length)} className="px-3 py-2 rounded-xl bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] cursor-pointer">Lens {(rearIdx % rearDevices.length) + 1}/{rearDevices.length}</button>}
               </div>
             </div>
           ) : snapshotUrl ? (
