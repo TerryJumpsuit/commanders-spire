@@ -133,18 +133,22 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
           }
           ctx.putImageData(id, 0, 0);
         }
-        const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
-        return data.text;
+            return c;
       };
-           const [titleRaw, bottomInv, bottomNorm] = await Promise.all([
-        cropRead(0.07, 0.04, 0.71, 0.11, false),
-        cropRead(0.05, 0.86, 0.46, 0.10, true),
-        cropRead(0.05, 0.86, 0.46, 0.10, false),
-      ]);
-          const typeWords = /^(sorcery|instant|creature|artifact|enchantment|land|planeswalker|legendary|tribal)\b/i;
-      const rawLine = titleRaw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim())
-        .find((l) => l.length >= 3 && !typeWords.test(l)) || '';
-      const cleanTitle = rawLine.replace(/s's\b/gi, "'s").replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+      const worker = await createWorker('eng');
+      const readBox = async (x: number, y: number, w: number, h: number, inv: boolean) =>
+        (await worker.recognize(await cropRead(x, y, w, h, inv))).data.text;
+      const titleNorm = await readBox(0.07, 0.04, 0.71, 0.11, false);
+      const titleInv = await readBox(0.07, 0.04, 0.71, 0.11, true);
+      const bottomInv = await readBox(0.05, 0.86, 0.46, 0.10, true);
+      const bottomNorm = await readBox(0.05, 0.86, 0.46, 0.10, false);
+      await worker.terminate();
+      const typeWords = /^(sorcery|instant|creature|artifact|enchantment|land|planeswalker|legendary|tribal)\b/i;
+      const pickTitle = (raw: string) => raw.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim())
+        .find((l) => /[a-zA-Z]{3,}/.test(l) && !typeWords.test(l)) || '';
+      const candidates = [pickTitle(titleNorm), pickTitle(titleInv)].filter(Boolean)
+        .sort((a, b) => (b.match(/[a-z]{2,}/g)?.length || 0) - (a.match(/[a-z]{2,}/g)?.length || 0));
+      const cleanTitle = (candidates.at(0) || '').replace(/s's\b/gi, "'s").replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
       setManualQuery(cleanTitle);
       const bUp = `${bottomInv}\n${bottomNorm}`.toUpperCase().replace(/[^A-Z0-9/\s]/g, ' ');
       const numFirst = bUp.match(/\b0*(\d{1,4})(?:\/\d{1,4})?\s+([A-Z0-9]{3})\b/);
