@@ -65,11 +65,15 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
+          const cropX = Math.round(img.width * 0.14);
+      const cropY = Math.round(img.height * 0.05);
+      const cropW = Math.round(img.width * 0.62);
+      const cropH = Math.round(img.height * 0.16);
       const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = Math.round(img.height * 0.28);
+      canvas.width = cropW * 2;
+      canvas.height = cropH * 2;
       const ctx = canvas.getContext('2d');
-      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.6)'; ctx.drawImage(img, 0, 0, img.width, canvas.height, 0, 0, canvas.width, canvas.height); }
+      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.8) brightness(1.1)'; ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, canvas.width, canvas.height); }
       const worker = await createWorker('eng');
       const { data } = await worker.recognize(canvas);
       await worker.terminate();
@@ -90,10 +94,14 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
   };
   const captureFrame = () => {
     if (!videoRef.current) return;
+     const vw = videoRef.current.videoWidth || 1280;
+    const vh = videoRef.current.videoHeight || 720;
+    const targetW = Math.min(vw, Math.round(vh * (5 / 7)));
+    const sx = Math.round((vw - targetW) / 2);
     const canvas = document.createElement('canvas');
-    canvas.width = videoRef.current.videoWidth || 1280;
-    canvas.height = videoRef.current.videoHeight || 720;
-    canvas.getContext('2d')?.drawImage(videoRef.current, 0, 0);
+    canvas.width = targetW;
+    canvas.height = vh;
+    canvas.getContext('2d')?.drawImage(videoRef.current, sx, 0, targetW, vh, 0, 0, targetW, vh);
     const url = canvas.toDataURL('image/jpeg', 0.92);
     setSnapshotUrl(url);
     stopCamera();
@@ -122,11 +130,14 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
         </div>
 
         <div className="bg-[#120E0B] border border-[#4A3828] rounded-xl p-3 space-y-2.5 text-center">
-          {cameraActive ? (
-            <div className="relative rounded-lg overflow-hidden">
-              <video ref={videoRef} autoPlay className="w-full max-h-64 object-cover" playsInline muted />
-              <div className="absolute inset-x-4 top-3 h-14 border-2 border-dashed border-[#F5C767] rounded-lg pointer-events-none flex items-center justify-center text-[10px] font-bold text-[#F5C767] bg-black/45">Align Top Card Title Bar Inside Box</div>
-              <button type="button" onClick={captureFrame} className="mt-2 arcane-btn px-5 py-2 rounded-xl font-bold cursor-pointer">Capture &amp; Identify Card</button>
+                  {cameraActive ? (
+            <div className="space-y-2.5">
+              <div className="relative mx-auto w-64 aspect-[5/7] rounded-2xl overflow-hidden border-2 border-[#B5945B] shadow-xl bg-black">
+                <video ref={videoRef} autoPlay className="w-full h-full object-cover" playsInline muted />
+                <div className="absolute inset-2 rounded-xl border border-[#F5C767]/40 pointer-events-none" />
+                <div className="absolute left-[8%] right-[22%] top-[5%] h-[11%] border-2 border-dashed border-[#F5C767] rounded-md pointer-events-none flex items-center justify-center text-[9px] font-bold text-[#F5C767] bg-black/45">Card Name Here</div>
+              </div>
+              <button type="button" onClick={captureFrame} className="arcane-btn px-5 py-2.5 rounded-xl font-bold cursor-pointer">Capture &amp; Identify Card</button>
             </div>
           ) : snapshotUrl ? (
             <div className="space-y-2">
