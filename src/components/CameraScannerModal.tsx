@@ -108,31 +108,35 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     return true;
   };
   const recognizeFromImage = async (imgSrc: string) => {
-    setScanningStatus('Reading card title & collector code...'); setCameraError(''); if (!slingerMode) setMatchedCard(null);
+    setScanningStatus('Reading card text & set code...'); setCameraError(''); if (!slingerMode) setMatchedCard(null);
     try {
       const img = new Image();
       await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(); img.src = imgSrc; });
-       const readCrop = async (xPct: number, yPct: number, wPct: number, hPct: number, invert = false) => {
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * wPct * 3); c.height = Math.round(img.height * hPct * 3);
-        const ctx = c.getContext('2d');
-        if (ctx) { ctx.filter = `${invert ? 'invert(1) ' : ''}grayscale(1) contrast(2.4) brightness(1.15)`; ctx.drawImage(img, img.width * xPct, img.height * yPct, img.width * wPct, img.height * hPct, 0, 0, c.width, c.height); }
-        const w = await createWorker('eng'); const { data } = await w.recognize(c); await w.terminate();
-        return data.text;
-      };
-      const [topTxt, botTxt] = await Promise.all([readCrop(0.07, 0.04, 0.70, 0.14, false), readCrop(0.04, 0.86, 0.50, 0.11, true)]);
-      const titleCand = topTxt.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\- ]/g, '').trim()).filter((l) => l.length >= 3).at(0) || '';
-      const setMatch = botTxt.toUpperCase().match(/\b([A-Z0-9]{3,4})\b[\s\S]{0,12}?\b0*(\d{1,4})\b/);
-      if (titleCand) setManualQuery(titleCand);
-      if (await resolveAndMaybeAutoLog(titleCand, setMatch?.at(1), setMatch?.at(2))) return;
-      setScanningStatus(''); setCameraError('Could not clearly read card — tap screen to refocus or enter title below.');
+      const scale = Math.min(1.5, 1100 / Math.max(1, img.width));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      const ctx = c.getContext('2d');
+      if (ctx) { ctx.filter = 'grayscale(1) contrast(1.65)'; ctx.drawImage(img, 0, 0, c.width, c.height); }
+      const w = await createWorker('eng');
+      const { data } = await w.recognize(c);
+      await w.terminate();
+      const lines = data.text.split('\n').map((l) => l.replace(/[^a-zA-Z0-9,'\-/ ]/g, '').trim()).filter((l) => l.length >= 3);
+      const bottomBlock = lines.slice(-4).join(' ').toUpperCase();
+      const setMatch = bottomBlock.match(/\b([A-Z0-9]{3,4})\b[\s\S]{0,14}?\b0*(\d{1,4})\b/);
+      for (const cand of lines.slice(0, 4)) {
+        const cleanTitle = cand.replace(/\s+[0-9WUBRGX]{1,4}$/, '').trim();
+        if (cleanTitle.length < 3) continue;
+        setManualQuery(cleanTitle);
+        if (await resolveAndMaybeAutoLog(cleanTitle, setMatch?.at(1), setMatch?.at(2))) return;
+      }
+      setScanningStatus(''); setCameraError(`Detected "${lines.at(0) || 'unclear text'}" — edit below & tap Find Card.`);
     } catch { setScanningStatus(''); setCameraError('Scan failed — enter title manually below.'); }
   };
 
-    const startCamera = async (overrideIdx?: number) => {
+  const startCamera = async (overrideIdx?: number) => {
     setCameraError(''); setMatchedCard(null); stopCamera();
     try {
-      let temp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
+      let temp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       const all = await navigator.mediaDevices.enumerateDevices();
       const inputs = all.filter((d) => d.kind === 'videoinput' && !/front|selfie|user/i.test(d.label));
       const pool = inputs.length ? inputs : all.filter((d) => d.kind === 'videoinput');
@@ -142,11 +146,12 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
       const chosen = pool.at(chosenIdx);
       if (overrideIdx !== undefined && chosen?.deviceId) {
         temp.getTracks().forEach((t) => t.stop());
-        temp = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: chosen.deviceId }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
+        temp = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: chosen.deviceId } }, audio: false });
       }
       streamRef.current = temp; setCameraActive(true); setTimeout(triggerAutoFocus, 300);
-    } catch { setCameraError('Camera unavailable — use Native Camera (HD) below.'); }
+    } catch { setCameraError('Could not switch to that lens — tap Open Live Camera or Native Camera (HD) below.'); }
   };
+
 
   const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setTorchOn(false); setCameraActive(false); };
 
@@ -218,10 +223,13 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
 
               </div>
             </div>
-          ) : snapshotUrl ? (
+                  ) : snapshotUrl ? (
             <div className="space-y-2">
               <img src={snapshotUrl} alt="Captured" className="max-h-32 mx-auto rounded-lg border border-[#B5945B]" />
-              <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1 rounded-lg bg-[#241B17] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Scan Next</button>
+              <div className="flex justify-center gap-2">
+                <button type="button" onClick={() => { setSnapshotUrl(''); startCamera(); }} className="px-3 py-1.5 rounded-lg bg-[#241B17] border border-[#7C643E] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Live Camera</button>
+                <label className="px-3 py-1.5 rounded-lg bg-[#241B17] border border-[#7C643E] text-[#F3EAD8] inline-flex items-center gap-1 cursor-pointer"><Upload className="w-3 h-3 text-[#F5C767]" /> Native Camera (HD)<input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.item(0); if (f) { const u = URL.createObjectURL(f); setSnapshotUrl(u); recognizeFromImage(u); } }} className="hidden" /></label>
+              </div>
             </div>
           ) : (
             <div className="flex flex-wrap justify-center gap-2 py-2">
