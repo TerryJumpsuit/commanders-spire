@@ -148,14 +148,14 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
             <Upload className="w-3.5 h-3.5 text-[#B5945B]" /> Import CSV
           </button>
 
-          <div
-            className="relative"
+                    <div
+            className="relative pb-1 -mb-1"
             onMouseEnter={() => setProfileMenuOpen(true)}
             onMouseLeave={() => setProfileMenuOpen(false)}
           >
             <button
               type="button"
-              onClick={() => (currentUser ? onSelectHub('account') : onOpenAuthModal())}
+              onClick={() => setProfileMenuOpen((open) => !open)}
               className="flex items-center gap-2 bg-[#281F18] hover:bg-[#352920] border border-[#B5945B]/70 rounded-full pl-1.5 pr-3 py-1 text-xs font-semibold text-[#F3EAD8] cursor-pointer"
             >
               {userAccount?.avatarUrl ? (
@@ -169,7 +169,7 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
             </button>
 
             {profileMenuOpen && (
-              <div className="absolute right-0 mt-1 w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-xs">
+              <div className="absolute right-0 top-full w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-xs">
                  <div className="px-3.5 py-2 border-b border-[#3A2D22]">
                   <div className="font-codex font-bold text-[#F5C767] flex items-center justify-between">
                     <span>{currentUser || 'Guest Visitor'}</span>
