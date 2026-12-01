@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Search, FolderPlus, LayoutGrid, List, Eye, Layers, Clock, Upload } from 'lucide-react';
+import { Plus, Search, FolderPlus, LayoutGrid, List, Eye, Layers, Clock } from 'lucide-react';
 import { db, type DeckRecord, type InventoryCard, type ScryfallCacheEntry } from '../db/ledgerDb';
 
 const SVG_BASE = 'https://' + ['svgs', 'scryfall', 'io'].join('.') + '/card-symbols';
@@ -18,10 +18,9 @@ interface DeckChamberLobbyProps {
   cacheMap: Map<string, ScryfallCacheEntry>;
   onOpenDeck: (deck: DeckRecord) => void;
   onNewDeck: () => void;
-  onOpenPasteImport: () => void;
-  onImportFile: (text: string, title: string) => Promise<void>;
 }
-export function DeckChamberLobby({ isSandbox, decks, allInventory, cacheMap, onOpenDeck, onNewDeck, onOpenPasteImport, onImportFile }: DeckChamberLobbyProps) {
+
+export function DeckChamberLobby({ isSandbox, decks, allInventory, cacheMap, onOpenDeck, onNewDeck }: DeckChamberLobbyProps) {
   const [search, setSearch] = useState('');
   const [folderFilter, setFolderFilter] = useState('ALL');
   const [extraFolders, setExtraFolders] = useState<string[]>([]);
@@ -62,9 +61,7 @@ export function DeckChamberLobby({ isSandbox, decks, allInventory, cacheMap, onO
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="relative"><Search className="w-3.5 h-3.5 text-[#B5A692] absolute left-2.5 top-2.5" /><input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search decks or tags..." className="bg-[#120E0B] border border-[#4A3828] rounded-xl pl-8 pr-3 py-1.5 text-[#F3EAD8] outline-none" /></div>
           <select value={folderFilter} onChange={(e) => setFolderFilter(e.target.value)} className="bg-[#120E0B] border border-[#4A3828] rounded-xl px-2.5 py-1.5 text-[#F3EAD8]"><option value="ALL">All Folders</option>{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select>
-          <button type="button" onClick={() => { const f = prompt('New folder name:'); if (f?.trim()) { setExtraFolders((p) => [...p, f.trim()]); setFolderFilter(f.trim()); } }} className="px-2.5 py-1.5 rounded-xl bg-[#14100E] border border-[#7C643E] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><FolderPlus className="w-3.5 h-3.5" /> Folder</button>
-          <button type="button" onClick={onOpenPasteImport} className="px-2.5 py-1.5 rounded-xl bg-[#14100E] border border-[#7C643E] text-[#F3EAD8] cursor-pointer">Paste List</button>
-          <label className="px-2.5 py-1.5 rounded-xl bg-[#14100E] border border-[#7C643E] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><Upload className="w-3.5 h-3.5" /> CSV<input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.item(0); if (f) await onImportFile(await f.text(), f.name.replace(/\.[^.]+$/, '')); }} className="hidden" /></label>
+                   <button type="button" onClick={() => { const f = prompt('New folder name:'); if (f?.trim()) { setExtraFolders((p) => [...p, f.trim()]); setFolderFilter(f.trim()); } }} className="px-2.5 py-1.5 rounded-xl bg-[#14100E] border border-[#7C643E] text-[#F5C767] inline-flex items-center gap-1 cursor-pointer"><FolderPlus className="w-3.5 h-3.5" /> Folder</button>
           <button type="button" onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))} className="p-1.5 rounded-xl bg-[#14100E] border border-[#4A3828] text-[#F5C767] cursor-pointer">{viewMode === 'grid' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}</button>
         </div>
       </div>

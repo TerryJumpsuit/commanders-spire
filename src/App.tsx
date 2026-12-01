@@ -279,7 +279,7 @@ export default function App() {
 
          {(activeHub === 'decks' || activeHub === 'sandbox') && (
           !inDeckWorkspace || !activeDeck ? (
-            <DeckChamberLobby isSandbox={activeHub === 'sandbox'} decks={visibleDecks} allInventory={allInventory} cacheMap={cacheMap} onOpenDeck={(d) => { setSelectedDeckName(d.name); setInDeckWorkspace(true); }} onNewDeck={() => { setNewDeckIsSandbox(activeHub === 'sandbox'); setShowNewDeckModal(true); }} onOpenPasteImport={() => { setImportTargetMode(activeHub === 'sandbox' ? 'sandbox' : 'deck'); setShowImportModal(true); }} onImportFile={async (txt, title) => { await handleImportContent(txt, title, activeHub === 'sandbox'); setInDeckWorkspace(true); }} />
+                       <DeckChamberLobby isSandbox={activeHub === 'sandbox'} decks={visibleDecks} allInventory={allInventory} cacheMap={cacheMap} onOpenDeck={(d) => { setSelectedDeckName(d.name); setInDeckWorkspace(true); }} onNewDeck={() => { setNewDeckIsSandbox(activeHub === 'sandbox'); setShowNewDeckModal(true); }} />
           ) : (
             <>
               <div className="leather-panel rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -435,9 +435,20 @@ export default function App() {
               const title = newDeckTitle.trim() || entry.displayName;
               await db.decks.add({ ownerUsername: activeOwner, name: title, commanderName: entry.displayName, isSandbox: newDeckIsSandbox, isPublic: true, folder: newDeckFolder.trim() || undefined, createdAt: Date.now() });
               await db.inventory.add({ ownerUsername: activeOwner, uid: `${activeOwner}|${title}|${Date.now()}|1`, name: entry.displayName, qty: 1, setCode: entry.setCode, setName: entry.setName, collectorNumber: entry.collectorNumber, foil, role: 'Commander', assignedDeck: title, slot: 1 });
-              setSelectedDeckName(title); setActiveHub(newDeckIsSandbox ? 'sandbox' : 'decks'); setShowNewDeckModal(false); setNewDeckTitle(''); setNewDeckFolder(''); flashStatus(`Inscribed "${title}"!`);
+                           setSelectedDeckName(title); setActiveHub(newDeckIsSandbox ? 'sandbox' : 'decks'); setInDeckWorkspace(true); setShowNewDeckModal(false); setNewDeckTitle(''); setNewDeckFolder(''); flashStatus(`Inscribed "${title}"!`);
             }} />
-            <div className="flex justify-end"><button type="button" onClick={() => setShowNewDeckModal(false)} className="px-3.5 py-1.5 rounded-lg text-xs bg-[#14100E] text-[#B5A692] cursor-pointer">Close</button></div>
+            <div className="pt-3 border-t border-[#7C643E]/40 space-y-2 text-xs">
+              <div className="text-[11px] font-semibold text-[#B5A692]">Or import an existing CSV / decklist directly:</div>
+              <label className="w-full cursor-pointer bg-[#14100E] hover:bg-[#1F1813] border border-dashed border-[#7C643E] rounded-xl p-2.5 flex items-center justify-center gap-2 text-[#F5C767] font-semibold">
+                <Upload className="w-4 h-4" /> Upload CSV / TXT File
+                <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.item(0); if (f) { await handleImportContent(await f.text(), newDeckTitle.trim() || f.name.replace(/\.[^.]+$/, ''), newDeckIsSandbox); setInDeckWorkspace(true); setShowNewDeckModal(false); setNewDeckTitle(''); setNewDeckFolder(''); } }} className="hidden" />
+              </label>
+              <textarea rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Or paste raw CSV or decklist text (e.g. 1x Sol Ring (cmm) 217 [Ramp])..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl p-2.5 text-[#F3EAD8] outline-none font-mono" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowNewDeckModal(false)} className="px-3.5 py-1.5 rounded-lg bg-[#14100E] text-[#B5A692] cursor-pointer">Close</button>
+                {pasteText.trim() && <button type="button" onClick={async () => { await handleImportContent(pasteText, newDeckTitle, newDeckIsSandbox); setInDeckWorkspace(true); setPasteText(''); setNewDeckTitle(''); setNewDeckFolder(''); setShowNewDeckModal(false); }} className="arcane-btn px-4 py-1.5 rounded-lg font-bold cursor-pointer">Import Pasted List</button>}
+              </div>
+            </div>
           </div>
         </div>
       )}
