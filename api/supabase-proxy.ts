@@ -7,10 +7,8 @@ export default async function handler(req: Request) {
   const headers = new Headers(req.headers);
   headers.set('host', 'llkbwwlgredoulnrdxho.supabase.co');
   headers.delete('x-forwarded-host');
-  const res = await fetch(target, {
-    method: req.method,
-    headers,
-    body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body,
-  });
+  headers.delete('content-length');
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
+  const res = await fetch(target, { method: req.method, headers, body });
   return new Response(res.body, { status: res.status, headers: res.headers });
 }
