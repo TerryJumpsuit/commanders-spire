@@ -1,12 +1,12 @@
 export const config = { runtime: 'edge' };
 
 export default async function handler(req: Request) {
-  const url = new URL(req.url);
-  const subPath = '/' + (url.searchParams.get('p') || '').replace(/^\/+/, '');
-  url.searchParams.delete('p');
-  const qs = url.searchParams.toString();
-  const target = `https://supabase.co${subPath}${qs ? `?${qs}` : ''}`;
+  const target = req.headers.get('x-target-url') || '';
+  if (!target.startsWith('https://supabase.co')) {
+    return new Response(JSON.stringify({ error: 'Invalid target' }), { status: 400 });
+  }
   const headers = new Headers(req.headers);
+  headers.delete('x-target-url');
   headers.set('host', 'llkbwwlgredoulnrdxho.supabase.co');
   headers.delete('x-forwarded-host');
   headers.delete('content-length');

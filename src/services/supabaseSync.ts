@@ -3,10 +3,13 @@ import { db, type UserAccount } from '../db/ledgerDb';
 
 const rawUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
 const anon = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
-const clientUrl = typeof window !== 'undefined' && !window.location.hostname.includes('localhost')
-  ? `${window.location.origin}/api/supabase-proxy`
-  : rawUrl;
-export const supabase = clientUrl && anon ? createClient(clientUrl, anon) : null;
+const proxyFetch: typeof fetch = (input, init) => {
+  const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+  headers.set('x-target-url', targetUrl);
+  return fetch('/api/supabase-proxy', { ...init, headers });
+};
+export const supabase = rawUrl && anon ? createClient(rawUrl, anon, { global: { fetch: proxyFetch } }) : null;
 
 
 const toAuthEmail = (userOrEmail: string) =>
