@@ -87,8 +87,9 @@ export const KeepGatesView: React.FC<GatesProps> = ({
 };
 
 export const MultiverseDispatchView: React.FC = () => {
+  type NewsItem = { tag: string; title: string; date: string; url: string; image?: string };
   const ytImg = (id: string, q: string) => `https://i.${'ytimg'}.com/vi/${id}/${q}`;
-  const fallbackNews = [
+  const fallbackNews: NewsItem[] = [
     { tag: 'DailyMTG', title: 'Official Magic: The Gathering News & Announcements', date: 'Wizards of the Coast', url: `https://magic.${'wizards'}.com/en/news` },
     { tag: 'EDHREC', title: 'Commander Deckbuilding Articles & Format Analysis', date: 'EDHREC Dispatch', url: `https://${'edhrec'}.com/articles` },
     { tag: 'MTGGoldfish', title: 'Commander Metagame, Budget Brews & Set Reviews', date: 'MTGGoldfish News', url: `https://www.${'mtggoldfish'}.com/articles` },
@@ -98,7 +99,7 @@ export const MultiverseDispatchView: React.FC = () => {
     { id: 'vC7IFPbJ4Xc', channel: 'Commander at Home', label: 'bbno$ vs Bastille — Battle of the Bands! #114', date: 'Latest' },
     { id: 'GnInV7o2Dao', channel: 'The Command Zone', label: 'Commander with a HAUNTED DUNGEON? | Extra Turns #77', date: 'Featured' },
   ];
-  const [newsItems, setNewsItems] = useState(fallbackNews);
+  const [newsItems, setNewsItems] = useState<NewsItem[]>(fallbackNews);
   const [episodes, setEpisodes] = useState(fallbackEpisodes);
   const [activeEp, setActiveEp] = useState(fallbackEpisodes.at(0)!);
   const [playingInline, setPlayingInline] = useState(false);
@@ -125,8 +126,19 @@ export const MultiverseDispatchView: React.FC = () => {
         }))
     ).catch(() => []);
 
-    Promise.all([fetchRss('/mtgrocks-feed/feed/', 'MTG Rocks'), fetchRss('/draftsim-feed/feed/', 'Draftsim'), fetchSets]).then(([mr, ds, sets]) => {
-      const merged = [fallbackNews.at(0)!, ...sets, ...mr, ...ds].slice(0, 8);
+    const fetchPreviews = fetch('/scryfall-api/cards/search?q=is:spoilers+or+date>=2026-11-01&order=spoiled&dir=desc')
+      .then((r) => r.json())
+      .then((res) => (res.data || []).slice(0, 5).map((c: any) => ({
+        tag: `Preview • ${c.set_name}`,
+        title: `${c.name} — ${c.type_line}`,
+        date: c.released_at || 'New Spoiler',
+        url: c.scryfall_uri,
+        image: c.image_uris?.art_crop || c.card_faces?.[0]?.image_uris?.art_crop,
+      })))
+      .catch(() => []);
+
+    Promise.all([fetchPreviews, fetchSets, fetchRss('/mtgrocks-feed/feed/', 'MTG Rocks'), fetchRss('/draftsim-feed/feed/', 'Draftsim')]).then(([previews, sets, mr, ds]) => {
+      const merged = [fallbackNews.at(0)!, ...previews, ...sets, ...mr, ...ds].slice(0, 12);
       if (merged.length > 1) setNewsItems(merged);
     });
 
@@ -161,9 +173,13 @@ export const MultiverseDispatchView: React.FC = () => {
            <div className="space-y-2.5 text-xs max-h-[420px] overflow-y-auto pr-1">
             {newsItems.map((item) => (
               <a key={item.title} href={item.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-[#16110E] hover:bg-[#201813] border border-[#4A3828] hover:border-[#B5945B] rounded-xl p-2.5 transition group">
-                            <div className="w-12 h-12 rounded-lg border border-[#7C643E]/60 bg-gradient-to-br from-[#281F18] to-[#14100E] flex items-center justify-center shrink-0 group-hover:border-[#F5C767]">
-                  {item.tag.includes('Set') ? <Sparkles className="w-5 h-5 text-[#F5C767]" /> : <Newspaper className="w-5 h-5 text-[#F5C767]" />}
-                </div>
+                                           {item.image ? (
+                  <img src={item.image} alt={item.title} className="w-16 h-12 rounded-lg object-cover border border-[#7C643E]/60 shrink-0 group-hover:border-[#F5C767]" />
+                ) : (
+                  <div className="w-12 h-12 rounded-lg border border-[#7C643E]/60 bg-gradient-to-br from-[#281F18] to-[#14100E] flex items-center justify-center shrink-0 group-hover:border-[#F5C767]">
+                    {item.tag.includes('Set') ? <Sparkles className="w-5 h-5 text-[#F5C767]" /> : <Newspaper className="w-5 h-5 text-[#F5C767]" />}
+                  </div>
+                )}
                 <div className="min-w-0 flex-1">
                 
                   <div className="flex items-center justify-between text-[10px] mb-0.5">
@@ -429,10 +445,12 @@ export const KeepFooter: React.FC<{
                 <button type="submit" className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">Send Message</button>
               </form>
             )}
-            {modal === 'privacy' && (
-              <div className="space-y-2 text-[#C8B9A6] leading-relaxed">
-                <p><strong>UK GDPR &amp; Data Transparency:</strong> Commander&apos;s Spire stores your account profile, decks, and inventory locally in your browser&apos;s IndexedDB storage. Passwords are stored locally; we never sell personal data to third parties.</p>
-                <p><strong>Public vs. Private Decks:</strong> Decks marked Public are visible in The Arcane Guild Exchange; toggle any deck to Private in the War Room to hide it.</p>
+                 {modal === 'privacy' && (
+              <div className="space-y-2.5 text-[#C8B9A6] leading-relaxed">
+                <p><strong>UK GDPR &amp; Data Transparency:</strong> Commander&apos;s Spire uses a hybrid local-first and cloud-synced architecture. Your profile, decks, and inventory are cached locally in your browser&apos;s IndexedDB for offline speed and securely synced to our cloud database (hosted on Supabase in the EU/UK) when you sign in so you can access your account across devices.</p>
+                <p><strong>Passwords &amp; Security:</strong> Passwords are encrypted and handled securely via Supabase Authentication—we never store plain-text passwords or sell personal data to third parties.</p>
+                <p><strong>Service Processors &amp; Public Decks:</strong> We use Supabase (authentication &amp; cloud storage), Vercel (hosting), and Scryfall (public card metadata). Decks marked Public appear in The Arcane Guild Exchange; toggle any deck to Private in Deck Actions to hide it.</p>
+                <p><strong>Your Rights &amp; Deletion:</strong> Under UK GDPR, you may export your decks anytime or request full deletion of your account and cloud vault data via Manage Account or by contacting the site administrator.</p>
               </div>
             )}
             {modal === 'disclaimer' && <p className="text-[#C8B9A6] leading-relaxed">Magic: The Gathering, Commander, and all card imagery/symbols are trademarks and copyright of Wizards of the Coast LLC. Card pricing is estimated via Scryfall market feeds (Cardmarket EUR × 0.85 for GBP, TCGplayer USD).</p>}
