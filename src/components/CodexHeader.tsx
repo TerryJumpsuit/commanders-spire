@@ -140,11 +140,7 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
             <Upload className="w-3.5 h-3.5 text-[#B5945B]" /> Import CSV
           </button>
 
-          <div
-            className="relative pb-1 -mb-1"
-            onMouseEnter={() => { if (window.innerWidth >= 640) setProfileMenuOpen(true); }}
-            onMouseLeave={() => { if (window.innerWidth >= 640) setProfileMenuOpen(false); }}
-          >
+                   <div className="relative">
             <button
               type="button"
               onClick={() => setProfileMenuOpen((open) => !open)}
@@ -162,44 +158,36 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
 
             {profileMenuOpen && (
               <>
-                <div onClick={() => setProfileMenuOpen(false)} className="fixed inset-0 bg-black/65 z-40 sm:hidden" />
-                <div className="fixed inset-x-3 bottom-3 max-h-[82vh] overflow-y-auto sm:inset-auto sm:right-0 sm:top-full sm:w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-sm sm:text-xs">
-                <div className="px-3.5 py-2 border-b border-[#3A2D22]">
-                  <div className="font-codex font-bold text-[#F5C767] flex items-center justify-between">
-                    <span>{userAccount?.displayName || currentUser || 'Guest Visitor'}</span>
-                    {userAccount?.isPatron && <span className="px-1.5 py-0.5 rounded bg-[#F5C767]/20 text-[#F5C767] text-[9px] uppercase">Guild Patron</span>}
+                <div onClick={() => setProfileMenuOpen(false)} className="fixed inset-0 bg-black/60 sm:bg-transparent z-40" />
+                <div className="fixed top-16 inset-x-3 max-h-[75dvh] overflow-y-auto overscroll-contain sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-sm sm:text-xs">
+                  <div className="px-3.5 py-2 border-b border-[#3A2D22] flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-codex font-bold text-[#F5C767] flex items-center gap-1.5">
+                        <span>{userAccount?.displayName || currentUser || 'Guest Visitor'}</span>
+                        {userAccount?.isPatron && <span className="px-1.5 py-0.5 rounded bg-[#F5C767]/20 text-[#F5C767] text-[9px] uppercase">Guild Patron</span>}
+                      </div>
+                      <div className="text-[10px] text-[#B5A692]">{currentUser ? (userAccount?.isPatron ? 'Ad-Free • Unlimited Slots • 4-Pod AI' : 'Free Commander • 3 War Room Slots') : 'Unsaved session — Sign in to save'}</div>
+                    </div>
+                    <button type="button" onClick={() => setProfileMenuOpen(false)} className="text-xs text-[#B5A692] hover:text-white px-1.5 py-0.5 cursor-pointer">✕</button>
                   </div>
-                  <div className="text-[10px] text-[#B5A692]">{currentUser ? (userAccount?.isPatron ? 'Ad-Free • Unlimited Slots • 4-Pod AI' : 'Free Commander • 3 War Room Slots') : 'Unsaved session — Sign in to save'}</div>
-                </div>
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => { onSelectHub(item.id); setProfileMenuOpen(false); }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F3EAD8] hover:bg-[#2A2019] hover:text-[#F5C767] cursor-pointer"
-                    >
-                      <Icon className="w-3.5 h-3.5 text-[#B5945B]" /> {item.label}
-                    </button>
-                  );
-                })}
-                <div className="border-t border-[#3A2D22] mt-1 pt-1">
-                  {currentUser ? (
-                    <>
-                      <button type="button" onClick={() => { onSelectHub('account'); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F5C767] hover:bg-[#2A2019] cursor-pointer">
-                        <Settings className="w-3.5 h-3.5" /> Manage Account &amp; Following
+                  <div className="border-b border-[#3A2D22] py-1 bg-[#14100E]/60">
+                    {currentUser ? (
+                      <>
+                        <button type="button" onClick={() => { onSelectHub('account'); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F5C767] font-semibold hover:bg-[#2A2019] cursor-pointer"><Settings className="w-3.5 h-3.5" /> Manage Account &amp; Following</button>
+                        <button type="button" onClick={() => { onSignOut(); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-[#2A2019] cursor-pointer"><LogOut className="w-3.5 h-3.5" /> Sign Out</button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => { onOpenAuthModal(); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F5C767] font-bold hover:bg-[#2A2019] cursor-pointer"><User className="w-3.5 h-3.5" /> Sign In / Claim Account</button>
+                    )}
+                  </div>
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button key={item.id} type="button" onClick={() => { onSelectHub(item.id); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F3EAD8] hover:bg-[#2A2019] hover:text-[#F5C767] cursor-pointer">
+                        <Icon className="w-3.5 h-3.5 text-[#B5945B]" /> {item.label}
                       </button>
-                      <button type="button" onClick={() => { onSignOut(); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-[#2A2019] cursor-pointer">
-                        <LogOut className="w-3.5 h-3.5" /> Sign Out
-                      </button>
-                    </>
-                                   ) : (
-                    <button type="button" onClick={() => { onOpenAuthModal(); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F5C767] font-bold hover:bg-[#2A2019] cursor-pointer">
-                      <User className="w-3.5 h-3.5" /> Sign In / Claim Account
-                    </button>
-                  )}
-                </div>
+                    );
+                  })}
                 </div>
               </>
             )}
