@@ -6,7 +6,7 @@ const anon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 export const supabase = url && anon ? createClient(url, anon) : null;
 
 const toAuthEmail = (userOrEmail: string) =>
-  userOrEmail.includes('@') ? userOrEmail.trim().toLowerCase() : `${userOrEmail.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')}@spire.local`;
+  userOrEmail.includes('@') ? userOrEmail.trim().toLowerCase() : `${userOrEmail.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')}@commandersspire.app`;
 
 export async function cloudAuth(mode: 'login' | 'register', rawUser: string, password: string): Promise<{ username?: string; error?: string }> {
   if (!supabase) return { error: 'Cloud sync not configured.' };

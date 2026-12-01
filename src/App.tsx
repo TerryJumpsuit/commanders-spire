@@ -4,6 +4,7 @@ import { Upload, Sparkles, ShieldAlert, ExternalLink, ShieldCheck } from 'lucide
 import { db, type ScryfallCacheEntry, type CardRole, type CurrencyCode, type DeckRecord, type SiteConfig, type InventoryCard } from './db/ledgerDb';
 import { importArchidektToTarget } from './services/workbookImporter';
 import { hydrateCardsFromScryfall, formatMoney, classifyRole } from './services/scryfallService';
+import { supabase, cloudAuth, pullCloudVault, pushCloudVault } from './services/supabaseSync';
 import { simulateDeck } from './engine/deckSimulator';
 import { CodexHeader, type HubTab } from './components/CodexHeader';
 import { ScryfallSearchBox } from './components/ScryfallSearchBox';
@@ -133,11 +134,29 @@ export default function App() {
 
   const flashStatus = (msg: string) => { setStatusMsg(msg); setTimeout(() => setStatusMsg(''), 3500); };
 
+   useEffect(() => {
+    if (!currentUser || !supabase) return;
+    const t = setTimeout(() => { pushCloudVault(currentUser).catch(() => {}); }, 1800);
+    return () => clearTimeout(t);
+  }, [currentUser, decks, allInventory, userAccount]);
+
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    const cleanUser = authUsername.trim().toLowerCase();
-    if (cleanUser.length < 3 || authPassword.length < 4) { setAuthError('Username 3+ chars and password 4+ chars required.'); return; }
+    const cleanUser = authUsername.split('@')[0].trim().toLowerCase();
+    if (cleanUser.length < 3 || authPassword.length < 6) { setAuthError('Username 3+ chars and password 6+ chars required.'); return; }
+    if (supabase) {
+      const res = await cloudAuth(authMode, authUsername, authPassword);
+      if (res.error || !res.username) { setAuthError(res.error || 'Authentication failed.'); return; }
+      if (authMode === 'register') {
+        await db.decks.where('ownerUsername').equals(GUEST_USER).modify({ ownerUsername: res.username });
+        await db.inventory.where('ownerUsername').equals(GUEST_USER).modify({ ownerUsername: res.username });
+        await pushCloudVault(res.username);
+      } else { await pullCloudVault(res.username); }
+      localStorage.setItem('codex_user', res.username);
+      setCurrentUser(res.username); setShowAuthModal(false); setAuthUsername(''); setAuthPassword('');
+      flashStatus(`Welcome Commander ${res.username} — Spire synced across devices!`); return;
+    }
     if (authMode === 'register') {
       if (await db.users.get(cleanUser)) { setAuthError('Username already taken.'); return; }
       const adminFlag = cleanUser === 'thomas' || cleanUser === 'admin' || cleanUser.startsWith('tester');
@@ -149,11 +168,8 @@ export default function App() {
       if (!account || account.passwordHash !== btoa(authPassword)) { setAuthError('Invalid username or password.'); return; }
     }
     localStorage.setItem('codex_user', cleanUser);
-    setCurrentUser(cleanUser);
-    setShowAuthModal(false);
-    setAuthUsername('');
-    setAuthPassword('');
-    flashStatus(`Welcome Commander ${cleanUser} — your Keep is saved!`);
+    setCurrentUser(cleanUser); setShowAuthModal(false); setAuthUsername(''); setAuthPassword('');
+    flashStatus(`Welcome Commander ${cleanUser} — your Spire is saved!`);
   };
 
   const handleAddCardToDeck = async (entry: ScryfallCacheEntry, autoRole: CardRole, foil: boolean) => {
