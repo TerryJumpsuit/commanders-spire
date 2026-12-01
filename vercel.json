@@ -1,10 +1,10 @@
 {
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/scryfall-api/(.*)", "destination": "https://scryfall.com" },
-    { "source": "/yt-feed/(.*)", "destination": "https://youtube.com" },
-    { "source": "/mtgrocks-feed/(.*)", "destination": "https://mtgrocks.com" },
-    { "source": "/draftsim-feed/(.*)", "destination": "https://draftsim.com" },
+    { "source": "/scryfall-api/(.*)", "destination": "https://scryfall.com/$1" },
+    { "source": "/yt-feed/(.*)", "destination": "https://youtube.com/$1" },
+    { "source": "/mtgrocks-feed/(.*)", "destination": "https://mtgrocks.com/$1" },
+    { "source": "/draftsim-feed/(.*)", "destination": "https://draftsim.com/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
