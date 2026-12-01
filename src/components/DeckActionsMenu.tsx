@@ -40,19 +40,22 @@ export function DeckActionsMenu({ deck, cards, onOpenPasteModal, onImportFile, o
         Deck Actions <ChevronDown className="w-3.5 h-3.5" />
       </button>
       <input ref={fileRef} type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.item(0); if (f) { setOpen(false); await onImportFile(await f.text(), f.name.replace(/\.[^.]+$/, '')); } }} className="hidden" />
-      {open && (
-        <div className="absolute right-0 mt-1.5 w-56 bg-[#17120E] border border-[#B5945B]/70 rounded-xl shadow-2xl py-1.5 z-40 text-xs text-[#F3EAD8]">
-          <button type="button" onClick={() => { setOpen(false); setEditName(deck.name); setEditDesc(deck.description || ''); setEditCat(deck.category || 'Commander'); setEditTags((deck.tags || []).join(', ')); setShowDetails(true); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Edit3 className="w-3.5 h-3.5 text-[#F5C767]" /> Deck Details (Name &amp; Tags)</button>
-          <button type="button" onClick={() => { setOpen(false); if (deck.id) db.decks.update(deck.id, { isPublic: deck.isPublic === false, updatedAt: Date.now() }); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer">{deck.isPublic === false ? <><Lock className="w-3.5 h-3.5 text-amber-400" /> Make Public</> : <><Globe className="w-3.5 h-3.5 text-[#68B684]" /> Make Private</>}</button>
-          <button type="button" onClick={() => { setOpen(false); const f = prompt('Folder name:', deck.folder || ''); if (f !== null && deck.id) db.decks.update(deck.id, { folder: f.trim() || undefined, updatedAt: Date.now() }); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><FolderPlus className="w-3.5 h-3.5 text-[#B5945B]" /> Set Folder ({deck.folder || 'None'})</button>
-          {onPromoteToWarRoom && <button type="button" onClick={async () => { setOpen(false); await onPromoteToWarRoom(); }} className="w-full px-3 py-1.5 hover:bg-[#1E3A2F] text-[#8EE4B5] font-semibold flex items-center gap-2 text-left cursor-pointer"><ArrowUpRight className="w-3.5 h-3.5" /> Promote to War Room</button>}
-          <div className="my-1 border-t border-[#3A2D22]" />
-          <button type="button" onClick={() => { setOpen(false); onOpenPasteModal(); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><FileText className="w-3.5 h-3.5 text-[#F5C767]" /> Paste Raw CSV / Text</button>
-          <button type="button" onClick={() => fileRef.current?.click()} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Upload className="w-3.5 h-3.5 text-[#F5C767]" /> Upload CSV / TXT File</button>
-          <button type="button" onClick={() => { setOpen(false); setShowExport(true); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Download className="w-3.5 h-3.5 text-[#8EE4B5]" /> Export Deck...</button>
-          <div className="my-1 border-t border-[#3A2D22]" />
-          <button type="button" onClick={async () => { setOpen(false); await onDeleteDeck(); }} className="w-full px-3 py-1.5 hover:bg-rose-950/70 text-rose-300 flex items-center gap-2 text-left cursor-pointer"><Trash2 className="w-3.5 h-3.5" /> Delete Deck</button>
-        </div>
+               {open && (
+        <>
+          <div onClick={() => setOpen(false)} className="fixed inset-0 bg-black/60 z-40 sm:hidden" />
+          <div className="fixed inset-x-3 bottom-3 sm:inset-auto sm:absolute sm:right-0 sm:mt-1.5 sm:w-56 bg-[#17120E] border border-[#B5945B]/80 rounded-2xl sm:rounded-xl shadow-2xl py-2 sm:py-1.5 z-50 text-sm sm:text-xs text-[#F3EAD8] space-y-0.5 sm:space-y-0">
+            <button type="button" onClick={() => { setOpen(false); setEditName(deck.name); setEditDesc(deck.description || ''); setEditCat(deck.category || 'Commander'); setEditTags((deck.tags || []).join(', ')); setShowDetails(true); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Edit3 className="w-3.5 h-3.5 text-[#F5C767]" /> Deck Details (Name &amp; Tags)</button>
+            <button type="button" onClick={() => { setOpen(false); if (deck.id) db.decks.update(deck.id, { isPublic: deck.isPublic === false, updatedAt: Date.now() }); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer">{deck.isPublic === false ? <><Lock className="w-3.5 h-3.5 text-amber-400" /> Make Public</> : <><Globe className="w-3.5 h-3.5 text-[#68B684]" /> Make Private</>}</button>
+            <button type="button" onClick={() => { setOpen(false); const f = prompt('Folder name:', deck.folder || ''); if (f !== null && deck.id) db.decks.update(deck.id, { folder: f.trim() || undefined, updatedAt: Date.now() }); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><FolderPlus className="w-3.5 h-3.5 text-[#B5945B]" /> Set Folder ({deck.folder || 'None'})</button>
+            {onPromoteToWarRoom && <button type="button" onClick={async () => { setOpen(false); await onPromoteToWarRoom(); }} className="w-full px-3 py-1.5 hover:bg-[#1E3A2F] text-[#8EE4B5] font-semibold flex items-center gap-2 text-left cursor-pointer"><ArrowUpRight className="w-3.5 h-3.5" /> Promote to War Room</button>}
+            <div className="my-1 border-t border-[#3A2D22]" />
+            <button type="button" onClick={() => { setOpen(false); onOpenPasteModal(); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><FileText className="w-3.5 h-3.5 text-[#F5C767]" /> Paste Raw CSV / Text</button>
+            <button type="button" onClick={() => fileRef.current?.click()} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Upload className="w-3.5 h-3.5 text-[#F5C767]" /> Upload CSV / TXT File</button>
+            <button type="button" onClick={() => { setOpen(false); setShowExport(true); }} className="w-full px-3 py-1.5 hover:bg-[#261D17] flex items-center gap-2 text-left cursor-pointer"><Download className="w-3.5 h-3.5 text-[#8EE4B5]" /> Export Deck...</button>
+            <div className="my-1 border-t border-[#3A2D22]" />
+            <button type="button" onClick={async () => { setOpen(false); await onDeleteDeck(); }} className="w-full px-3 py-1.5 hover:bg-rose-950/70 text-rose-300 flex items-center gap-2 text-left cursor-pointer"><Trash2 className="w-3.5 h-3.5" /> Delete Deck</button>
+          </div>
+        </>
       )}
       {showDetails && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">

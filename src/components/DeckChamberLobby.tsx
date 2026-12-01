@@ -2,12 +2,13 @@ import { useState, useMemo } from 'react';
 import { Plus, Search, FolderPlus, LayoutGrid, List, Eye, Layers, Clock, Upload } from 'lucide-react';
 import { db, type DeckRecord, type InventoryCard, type ScryfallCacheEntry } from '../db/ledgerDb';
 
+const SVG_BASE = 'https://' + ['svgs', 'scryfall', 'io'].join('.') + '/card-symbols';
 const PIP_META = [
-  { code: 'W', label: 'W', bg: 'bg-[#F8F6D8] text-black border-[#C9C18A]' },
-  { code: 'U', label: 'U', bg: 'bg-[#0E68AB] text-white border-[#5EB0EF]' },
-  { code: 'B', label: 'B', bg: 'bg-[#2B252C] text-[#E5D4EF] border-[#7E6B8A]' },
-  { code: 'R', label: 'R', bg: 'bg-[#D3202A] text-white border-[#F57C82]' },
-  { code: 'G', label: 'G', bg: 'bg-[#00733E] text-white border-[#5FD19B]' },
+  { code: 'W', svg: `${SVG_BASE}/W.svg`, bg: 'bg-[#F8F6D8]/95 border-[#C9C18A]' },
+  { code: 'U', svg: `${SVG_BASE}/U.svg`, bg: 'bg-[#0E68AB]/95 border-[#5EB0EF]' },
+  { code: 'B', svg: `${SVG_BASE}/B.svg`, bg: 'bg-[#2B252C]/95 border-[#7E6B8A]' },
+  { code: 'R', svg: `${SVG_BASE}/R.svg`, bg: 'bg-[#D3202A]/95 border-[#F57C82]' },
+  { code: 'G', svg: `${SVG_BASE}/G.svg`, bg: 'bg-[#00733E]/95 border-[#5FD19B]' },
 ] as const;
 
 interface DeckChamberLobbyProps {
@@ -37,7 +38,8 @@ export function DeckChamberLobby({ isSandbox, decks, allInventory, cacheMap, onO
     const totalCards = cards.reduce((s, c) => s + Math.max(1, c.qty || 1), 0);
     const cmdCard = cards.find((c) => c.role === 'Commander') || cards.at(0);
     const cmdMeta = cacheMap.get(((cmdCard?.name || d.commanderName).split('//').at(0) || '').trim().toLowerCase());
-    const bgImg = cmdCard?.customImageUrl || cmdMeta?.imageNormal || '';
+       const rawImg = cmdCard?.customImageUrl || cmdMeta?.imageNormal || '';
+    const bgImg = rawImg.includes('/normal/') ? rawImg.replace('/normal/', '/art_crop/') : rawImg;
     const counts: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
     let gcCount = 0;
     for (const c of cards) {
@@ -71,16 +73,16 @@ export function DeckChamberLobby({ isSandbox, decks, allInventory, cacheMap, onO
           const s = getDeckSummary(d);
           return (
             <button key={d.id || d.name} type="button" onClick={() => { if (d.id) db.decks.update(d.id, { views: (d.views || 0) + 1 }); onOpenDeck(d); }} className="group relative overflow-hidden rounded-2xl border border-[#7C643E]/80 hover:border-[#F5C767] bg-[#14100E] text-left transition shadow-xl min-h-[175px] p-4 flex flex-col justify-between cursor-pointer">
-              {s.bgImg && <img src={s.bgImg} alt={d.commanderName} className="absolute inset-0 w-full h-full object-cover object-top opacity-35 group-hover:scale-105 transition duration-300" />}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0D0A08] via-[#0D0A08]/75 to-black/35" />
-              <div className="relative flex items-start justify-between gap-2">
-                <div><div className="font-codex text-base font-bold text-[#F5C767] line-clamp-1">{d.name}</div><div className="text-[11px] text-[#C8B9A6]">@{d.ownerUsername} {d.folder ? `• ${d.folder}` : ''}</div></div>
-                <span className="px-2 py-0.5 rounded-full bg-black/70 border border-[#B5945B]/60 text-[10px] font-bold text-[#F5C767] shrink-0">{s.bracket}</span>
+                           {s.bgImg && <img src={s.bgImg} alt={d.commanderName} className="absolute inset-0 w-full h-full object-cover object-center opacity-65 group-hover:opacity-80 group-hover:scale-105 transition duration-300" />}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0D0A08]/95 via-[#0D0A08]/35 to-black/45" />
+              <div className="relative flex items-start justify-between gap-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
+                <div><div className="font-codex text-base font-bold text-[#F5C767] line-clamp-1">{d.name}</div><div className="text-[11px] text-[#F3EAD8]/90">@{d.ownerUsername} {d.folder ? `• ${d.folder}` : ''}</div></div>
+                <span className="px-2 py-0.5 rounded-full bg-black/75 border border-[#B5945B]/70 text-[10px] font-bold text-[#F5C767] shrink-0">{s.bracket}</span>
               </div>
               <div className="relative space-y-2">
-                <div className="h-5 rounded-full overflow-hidden flex bg-black/60 border border-[#4A3828]">
+                <div className="h-6 rounded-full overflow-hidden flex bg-black/70 border border-[#4A3828] shadow-inner">
                   {s.colorSum > 0 ? PIP_META.filter((p) => s.counts[p.code] > 0).map((p) => (
-                    <div key={p.code} style={{ width: `${(s.counts[p.code] / s.colorSum) * 100}%` }} className={`${p.bg} flex items-center justify-center text-[10px] font-extrabold border-r border-black/30`}>{p.label}</div>
+                    <div key={p.code} style={{ width: `${(s.counts[p.code] / s.colorSum) * 100}%` }} className={`${p.bg} flex items-center justify-center border-r border-black/30`}><img src={p.svg} alt={p.code} className="w-3.5 h-3.5 drop-shadow" /></div>
                   )) : <div className="w-full flex items-center justify-center text-[10px] text-[#B5A692]">Colorless</div>}
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#B5A692]">
