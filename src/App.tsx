@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Plus, Upload, Sparkles, ShieldAlert, Lock, Globe, FolderPlus, ExternalLink, ShieldCheck, Trash2 } from 'lucide-react';
+import { Upload, Sparkles, ShieldAlert, ExternalLink, ShieldCheck } from 'lucide-react';
 import { db, type ScryfallCacheEntry, type CardRole, type CurrencyCode, type DeckRecord, type SiteConfig, type InventoryCard } from './db/ledgerDb';
 import { importArchidektToTarget } from './services/workbookImporter';
 import { hydrateCardsFromScryfall, formatMoney, classifyRole } from './services/scryfallService';
@@ -13,6 +13,8 @@ import { CameraScannerModal } from './components/CameraScannerModal';
 import { CardStackBoard } from './components/CardStackBoard';
 import { KeepGatesView, MultiverseDispatchView, AccountView, CommunityBlueprintsView, KeepFooter } from './components/KeepFooterAndModals';
 import { ArchmagesLibraryView } from './components/ArchmagesLibraryView';
+import { DeckChamberLobby } from './components/DeckChamberLobby';
+import { DeckActionsMenu } from './components/DeckActionsMenu';
 
 
 const GUEST_USER = '__guest__';
@@ -40,6 +42,7 @@ export default function App() {
   const [activeHub, setActiveHub] = useState<HubTab>(() => (sessionStorage.getItem('keep_hub') as HubTab) || 'home');
   const [currency, setCurrency] = useState<CurrencyCode>('GBP');
   const [selectedDeckName, setSelectedDeckName] = useState<string>(() => sessionStorage.getItem('keep_deck') || '');
+  const [inDeckWorkspace, setInDeckWorkspace] = useState(false);
     const [statusMsg, setStatusMsg] = useState<string>('');
   const [duplicateAlert, setDuplicateAlert] = useState<string>('');
   const [undoStack, setUndoStack] = useState<Array<{ card: InventoryCard; addedName: string }>>([]);
@@ -274,82 +277,20 @@ export default function App() {
         {activeHub === 'dispatch' && <MultiverseDispatchView />}
         {activeHub === 'arena' && <BattlementsArenaView decks={decks} allInventory={allInventory} cacheMap={cacheMap} isPatron={Boolean(userAccount?.isPatron || isAdmin)} onOpenAccount={() => setActiveHub('account')} />}
 
-        {(activeHub === 'decks' || activeHub === 'sandbox') && (
-          visibleDecks.length === 0 ? (
-            <div className="max-w-3xl mx-auto mt-6 p-6 leather-panel rounded-2xl space-y-4">
-              <div className="text-center space-y-1.5">
-                <h2 className="font-codex text-xl font-bold text-[#F5C767]">{activeHub === 'sandbox' ? 'The Proving Grounds' : 'Arcane War Room'}</h2>
-                <p className="text-xs text-[#B5A692]">Summon a Commander, upload a CSV/TXT file, or paste raw CSV / standard decklist text below.</p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-3">
-                <button type="button" onClick={() => { setNewDeckIsSandbox(activeHub === 'sandbox'); setShowNewDeckModal(true); }} className="arcane-btn text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"><Plus className="w-4 h-4" /> Create New Deck</button>
-                <label className="bg-[#14100E] hover:bg-[#1E1712] border border-[#B5945B] text-[#F5C767] text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                  <Upload className="w-4 h-4" /> Upload CSV / TXT File
-                  <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.item(0); if (f) await handleImportContent(await f.text(), f.name.replace(/\.[^.]+$/, ''), activeHub === 'sandbox'); }} className="hidden" />
-                </label>
-              </div>
-              <div className="pt-3 border-t border-[#7C643E]/40 space-y-2">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input type="text" value={newDeckTitle} onChange={(e) => setNewDeckTitle(e.target.value)} placeholder="Deck Title (e.g. Thorin, King of Durin's Folk)..." className="flex-1 bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 text-xs text-[#F3EAD8] outline-none" />
-                  <button type="button" onClick={async () => { await handleImportContent(pasteText, newDeckTitle, activeHub === 'sandbox'); setPasteText(''); setNewDeckTitle(''); }} className="arcane-btn text-xs px-4 py-2 rounded-xl font-bold cursor-pointer shrink-0">Import Pasted CSV / Text</button>
-                </div>
-                <textarea rows={4} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Paste raw CSV rows or standard decklist text here (e.g. 1x Sol Ring (cmm) 217 [Ramp])..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl p-2.5 text-xs text-[#F3EAD8] outline-none font-mono" />
-              </div>
-            </div>
+         {(activeHub === 'decks' || activeHub === 'sandbox') && (
+          !inDeckWorkspace || !activeDeck ? (
+            <DeckChamberLobby isSandbox={activeHub === 'sandbox'} decks={visibleDecks} allInventory={allInventory} cacheMap={cacheMap} onOpenDeck={(d) => { setSelectedDeckName(d.name); setInDeckWorkspace(true); }} onNewDeck={() => { setNewDeckIsSandbox(activeHub === 'sandbox'); setShowNewDeckModal(true); }} onOpenPasteImport={() => { setImportTargetMode(activeHub === 'sandbox' ? 'sandbox' : 'deck'); setShowImportModal(true); }} onImportFile={async (txt, title) => { await handleImportContent(txt, title, activeHub === 'sandbox'); setInDeckWorkspace(true); }} />
           ) : (
             <>
-                          <div className="leather-panel rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="leather-panel rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={activeDeck?.name || ''}
-                    onChange={(e) => setSelectedDeckName(e.target.value)}
-                    aria-label={activeHub === 'sandbox' ? 'Select Proving Grounds Deck' : 'Select War Room Deck'}
-                    className="bg-[#14100E] border border-[#B5945B]/70 rounded-lg px-2.5 py-1 font-codex text-sm font-bold text-[#F5C767] outline-none cursor-pointer"
-                  >
-                    {visibleDecks.map((d) => (
-                      <option key={d.name} value={d.name}>{d.name}</option>
-                    ))}
+                  <button type="button" onClick={() => setInDeckWorkspace(false)} className="px-2.5 py-1 rounded-lg bg-[#14100E] border border-[#7C643E] text-[#F5C767] text-xs font-semibold cursor-pointer">← All Decks</button>
+                  <select value={activeDeck.name} onChange={(e) => setSelectedDeckName(e.target.value)} className="bg-[#14100E] border border-[#B5945B]/70 rounded-lg px-2.5 py-1 font-codex text-sm font-bold text-[#F5C767] outline-none cursor-pointer">
+                    {visibleDecks.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
                   </select>
-                  {activeDeck?.id && (
-                    <>
-                      <button type="button" onClick={() => db.decks.update(activeDeck.id!, { isPublic: activeDeck.isPublic === false })} className="px-2 py-0.5 rounded bg-[#14100E] border border-[#4A3828] text-[11px] flex items-center gap-1 cursor-pointer">
-                        {activeDeck.isPublic === false ? <><Lock className="w-3 h-3 text-amber-400" /> Private</> : <><Globe className="w-3 h-3 text-[#68B684]" /> Public</>}
-                      </button>
-                                        <button type="button" onClick={() => { const f = prompt('Folder name:', activeDeck.folder || ''); if (f !== null) db.decks.update(activeDeck.id!, { folder: f.trim() || undefined }); }} className="px-2 py-0.5 rounded bg-[#14100E] border border-[#4A3828] text-[11px] flex items-center gap-1 cursor-pointer">
-                        <FolderPlus className="w-3 h-3 text-[#B5945B]" /> {activeDeck.folder || 'Set Folder'}
-                      </button>
-                                          {activeDeck.isSandbox && (
-                        <button type="button" onClick={async () => { if (!canAddDeck(false)) return; await db.decks.update(activeDeck.id!, { isSandbox: false }); setActiveHub('decks'); flashStatus(`Promoted "${activeDeck.name}" to Arcane War Room!`); }} className="px-2.5 py-0.5 rounded bg-[#1E3A2F] border border-[#4CA67A]/60 text-[#8EE4B5] text-[11px] font-semibold cursor-pointer">
-                          Promote to War Room →
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!confirm(`Delete "${activeDeck.name}" and remove all its cards from this deck?`)) return;
-                          await db.decks.where({ ownerUsername: activeOwner, name: activeDeck.name }).delete();
-                          await db.inventory.where({ ownerUsername: activeOwner, assignedDeck: activeDeck.name }).delete();
-                          setSelectedDeckName('');
-                          flashStatus(`Deleted "${activeDeck.name}".`);
-                        }}
-                        className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-rose-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" /> Delete Deck
-                      </button>
-                    </>
-                  )}
+                  <span className="text-[11px] text-[#B5A692]">{activeDeck.isPublic === false ? 'Private' : 'Public'}{activeDeck.folder ? ` • ${activeDeck.folder}` : ''}</span>
                 </div>
-                                               <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => { setImportTargetMode(activeHub === 'sandbox' ? 'sandbox' : 'deck'); setShowImportModal(true); }} className="bg-[#14100E] hover:bg-[#1E1712] border border-[#7C643E] text-[#F3EAD8] text-[11px] px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-
-                    Paste Raw CSV / Text
-                  </button>
-
-                  <label className="bg-[#14100E] hover:bg-[#1E1712] border border-[#7C643E] text-[#F5C767] text-[11px] px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                    <Upload className="w-3.5 h-3.5" /> Upload CSV File
-                    <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.item(0); if (f) await handleImportContent(await f.text(), f.name.replace(/\.[^.]+$/, ''), activeHub === 'sandbox'); }} className="hidden" />
-                  </label>
-                </div>
+                <DeckActionsMenu deck={activeDeck} cards={activeDeckCards} onOpenPasteModal={() => { setImportTargetMode(activeHub === 'sandbox' ? 'sandbox' : 'deck'); setShowImportModal(true); }} onImportFile={(txt, title) => handleImportContent(txt, title, activeHub === 'sandbox')} onPromoteToWarRoom={activeDeck.isSandbox ? async () => { if (!canAddDeck(false) || !activeDeck.id) return; await db.decks.update(activeDeck.id, { isSandbox: false, updatedAt: Date.now() }); setActiveHub('decks'); flashStatus(`Promoted "${activeDeck.name}" to Arcane War Room!`); } : undefined} onDeleteDeck={async () => { if (!confirm(`Delete "${activeDeck.name}" and its cards?`)) return; await db.decks.where({ ownerUsername: activeOwner, name: activeDeck.name }).delete(); await db.inventory.where({ ownerUsername: activeOwner, assignedDeck: activeDeck.name }).delete(); setSelectedDeckName(''); setInDeckWorkspace(false); flashStatus(`Deleted "${activeDeck.name}".`); }} onRenameDeck={async (nextName) => { await db.inventory.where({ ownerUsername: activeOwner, assignedDeck: activeDeck.name }).modify({ assignedDeck: nextName }); setSelectedDeckName(nextName); }} onFlashStatus={flashStatus} />
               </div>
 
                            <BattlePlanSimulator

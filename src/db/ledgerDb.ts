@@ -31,6 +31,10 @@ export interface DeckRecord {
   isPublic?: boolean;
   folder?: string;
   description?: string;
+  category?: string;
+  tags?: string[];
+  views?: number;
+  updatedAt?: number;
   createdAt: number;
 }
 
