@@ -101,6 +101,8 @@ export async function importArchidektToTarget(
         ownerUsername, name: targetDeckName, commanderName: commanderName || 'Commander',
         isSandbox, isPublic: true, createdAt: Date.now()
       });
+    } else if (existing.id) {
+      await db.decks.update(existing.id, { isSandbox, commanderName: commanderName || existing.commanderName });
     }
     await db.inventory.where({ ownerUsername, assignedDeck: targetDeckName }).delete();
   }

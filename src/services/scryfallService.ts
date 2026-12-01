@@ -1,7 +1,16 @@
 import { db, type ScryfallCacheEntry, type CardRole, type MtgColor, type CurrencyCode } from '../db/ledgerDb';
 
 const API = '/scryfall-api';
+const DIRECT_API = 'https://' + ['api', 'scryfall', 'com'].join('.');
 const EUR_TO_GBP = 0.85;
+
+async function sfFetch(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    const r = await fetch(`${API}${path}`, init);
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) return r;
+  } catch { /* fallback to direct Scryfall API */ }
+  return fetch(`${DIRECT_API}${path}`, init);
+}
 
 const GAME_CHANGERS = new Set([
   "enlightened tutor", "jeska's will", "cyclonic rift", "fierce guardianship",
@@ -84,7 +93,7 @@ export function parseScryfallCardToCache(card: any): ScryfallCacheEntry {
 
 export async function autocompleteCards(query: string): Promise<string[]> {
   if (query.trim().length < 2) return [];
-  const res = await fetch(`${API}/cards/autocomplete?q=${encodeURIComponent(query.trim())}`);
+  const res = await sfFetch(`/cards/autocomplete?q=${encodeURIComponent(query.trim())}`);
   if (!res.ok) return [];
   const json = await res.json();
   return Array.isArray(json.data) ? json.data.slice(0, 8) : [];
@@ -94,7 +103,7 @@ export async function fetchCardByName(name: string): Promise<ScryfallCacheEntry 
   const key = (name.split('//').at(0) || name).trim().toLowerCase();
   const cached = await db.scryfallCache.get(key);
   if (cached && cached.priceUsd !== undefined && Date.now() - cached.updatedAt < 86_400_000) return cached;
-  const res = await fetch(`${API}/cards/named?fuzzy=${encodeURIComponent(name)}`);
+  const res = await sfFetch(`/cards/named?fuzzy=${encodeURIComponent(name)}`);
   if (!res.ok) return cached || null;
   const entry = parseScryfallCardToCache(await res.json());
   await db.scryfallCache.put(entry);
@@ -111,7 +120,7 @@ export async function hydrateCardsFromScryfall(cardNames: string[], onProgress?:
   for (let i = 0; i < missing.length; i += 75) {
     if (onProgress) onProgress(`Syncing Scryfall prices & art (${Math.min(i + 75, missing.length)}/${missing.length})...`);
     const batch = missing.slice(i, i + 75).map((name) => ({ name }));
-    const res = await fetch(`${API}/cards/collection`, {
+     const res = await sfFetch('/cards/collection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifiers: batch }),
@@ -127,7 +136,7 @@ export async function searchScryfallLive(query: string, commandersOnly = false):
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
   const filter = commandersOnly ? `${trimmed} is:commander` : trimmed;
-  const res = await fetch(`${API}/cards/search?order=edhrec&q=${encodeURIComponent(filter)}`);
+  const res = await sfFetch(`/cards/search?order=edhrec&q=${encodeURIComponent(filter)}`);
   if (!res.ok) return [];
   const json = await res.json();
   const entries: ScryfallCacheEntry[] = (json.data || []).slice(0, 12).map(parseScryfallCardToCache);
@@ -138,7 +147,7 @@ export async function searchScryfallLive(query: string, commandersOnly = false):
 export async function fetchCardPrintings(cardName: string): Promise<CardPrintingOption[]> {
   const clean = (cardName.split('//').at(0) || cardName).trim();
   const q = encodeURIComponent(`!"${clean}" unique:prints`);
-  const res = await fetch(`${API}/cards/search?order=released&q=${q}`);
+  const res = await sfFetch(`/cards/search?order=released&q=${q}`);
   if (!res.ok) return [];
   const json = await res.json();
   return (json.data || []).map((c: any) => {
