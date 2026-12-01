@@ -114,10 +114,10 @@ export const MultiverseDispatchView: React.FC = () => {
         url: (el.querySelector('link')?.textContent || el.querySelector('link')?.getAttribute('href') || '').trim(),
       })).filter((n) => n.title && n.url.startsWith('http'));
     };
-    const fetchSets = fetch('/scryfall-api/sets').then((r) => r.json()).then((res) =>
+      const fetchSets = fetch('https://scryfall.com').then((r) => r.json()).then((res) =>
       (res.data || [])
         .filter((s: { set_type: string; digital?: boolean }) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital)
-        .slice(0, 3)
+        .slice(0, 4)
         .map((s: { name: string; released_at: string; scryfall_uri: string }) => ({
           tag: new Date(s.released_at) > new Date() ? 'Upcoming Set' : 'New Set',
           title: `${s.name} — Full Card Gallery`,
@@ -126,9 +126,9 @@ export const MultiverseDispatchView: React.FC = () => {
         }))
     ).catch(() => []);
 
-    const fetchPreviews = fetch('/scryfall-api/cards/search?q=is:spoilers+or+date>=2026-11-01&order=spoiled&dir=desc')
+    const fetchPreviews = fetch('https://scryfall.com>=2026-11-01&order=spoiled&dir=desc')
       .then((r) => r.json())
-      .then((res) => (res.data || []).slice(0, 5).map((c: any) => ({
+      .then((res) => (res.data || []).slice(0, 6).map((c: any) => ({
         tag: `Preview • ${c.set_name}`,
         title: `${c.name} — ${c.type_line}`,
         date: c.released_at || 'New Spoiler',
