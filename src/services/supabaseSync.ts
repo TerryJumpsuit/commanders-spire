@@ -1,9 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { db, type UserAccount } from '../db/ledgerDb';
 
-const url = import.meta.env.VITE_SUPABASE_URL || '';
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-export const supabase = url && anon ? createClient(url, anon) : null;
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
+const anon = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+const clientUrl = typeof window !== 'undefined' && !window.location.hostname.includes('localhost')
+  ? `${window.location.origin}/supabase-api`
+  : rawUrl;
+export const supabase = clientUrl && anon ? createClient(clientUrl, anon) : null;
+
 
 const toAuthEmail = (userOrEmail: string) =>
   userOrEmail.includes('@') ? userOrEmail.trim().toLowerCase() : `${userOrEmail.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')}@commandersspire.app`;
