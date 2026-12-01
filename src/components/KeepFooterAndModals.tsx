@@ -134,27 +134,11 @@ export const MultiverseDispatchView: React.FC = () => {
       )
       .catch(() => []);
 
-    const fetchCommunityNews = fetch(`https://www.${'reddit'}.com/r/magicTCG/hot.json?limit=8`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((res) =>
-        (res?.data?.children || [])
-          .map((p: any) => p.data)
-          .filter((d: any) => d && !d.stickied && d.title)
-          .slice(0, 4)
-          .map((d: any) => ({
-            tag: d.link_flair_text || 'MTG News',
-            title: d.title,
-            date: new Date(d.created_utc * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-            url: d.url?.startsWith('http') && !d.url.includes('reddit.com') ? d.url : `https://www.${'reddit'}.com${d.permalink}`,
-            image: d.preview?.images?.at(0)?.source?.url?.replace(/&amp;/g, '&') || (d.thumbnail?.startsWith('http') ? d.thumbnail : undefined),
-          }))
-      )
-      .catch(() => []);
-
-    Promise.all([fetchLatestCards, fetchSets, fetchCommunityNews]).then(([cards, sets, news]) => {
-      const merged = [fallbackNews.at(0)!, ...cards, ...sets, ...news, ...fallbackNews.slice(1)];
+        Promise.all([fetchLatestCards, fetchSets]).then(([cards, sets]) => {
+      const merged = [fallbackNews.at(0)!, ...cards, ...sets, ...fallbackNews.slice(1)];
       if (merged.length > 1) setNewsItems(merged);
     });
+
 
      const fetchYt = async (param: string, ch: string) => {
       const xml = await fetch(`/yt-feed/feeds/videos.xml?${param}`).then((r) => r.text()).catch(() => '');
