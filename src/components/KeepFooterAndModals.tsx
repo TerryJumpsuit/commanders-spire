@@ -104,41 +104,54 @@ export const MultiverseDispatchView: React.FC = () => {
   const [activeEp, setActiveEp] = useState(fallbackEpisodes.at(0)!);
   const [playingInline, setPlayingInline] = useState(false);
     useEffect(() => {
-    const fetchRss = async (path: string, tag: string) => {
-      const xml = await fetch(path).then((r) => r.text()).catch(() => '');
-      const doc = new DOMParser().parseFromString(xml, 'text/xml');
-      return Array.from(doc.querySelectorAll('item, entry')).slice(0, 3).map((el) => ({
-        tag,
-        title: (el.querySelector('title')?.textContent || '').trim(),
-        date: (el.querySelector('pubDate, published, updated')?.textContent || '').slice(0, 16).trim(),
-        url: (el.querySelector('link')?.textContent || el.querySelector('link')?.getAttribute('href') || '').trim(),
-      })).filter((n) => n.title && n.url.startsWith('http'));
-    };
-      const fetchSets = fetch('https://scryfall.com').then((r) => r.json()).then((res) =>
-      (res.data || [])
-        .filter((s: { set_type: string; digital?: boolean }) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital)
-        .slice(0, 4)
-        .map((s: { name: string; released_at: string; scryfall_uri: string }) => ({
-          tag: new Date(s.released_at) > new Date() ? 'Upcoming Set' : 'New Set',
-          title: `${s.name} — Full Card Gallery`,
-          date: s.released_at,
-          url: s.scryfall_uri,
-        }))
-    ).catch(() => []);
-
-    const fetchPreviews = fetch('https://scryfall.com>=2026-11-01&order=spoiled&dir=desc')
-      .then((r) => r.json())
-      .then((res) => (res.data || []).slice(0, 6).map((c: any) => ({
-        tag: `Preview • ${c.set_name}`,
-        title: `${c.name} — ${c.type_line}`,
-        date: c.released_at || 'New Spoiler',
-        url: c.scryfall_uri,
-                image: c.image_uris?.art_crop || c.card_faces?.at(0)?.image_uris?.art_crop,
-      })))
+     const scryBase = `https://api.${'scryfall'}.com`;
+    const fetchSets = fetch(`${scryBase}/sets`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((res) =>
+        (res.data || [])
+          .filter((s: any) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital && s.card_count > 0)
+          .slice(0, 4)
+          .map((s: any) => ({
+            tag: new Date(s.released_at) > new Date() ? 'Upcoming Set' : 'New Set',
+            title: `${s.name} (${s.card_count} cards) — Full Set Gallery`,
+            date: s.released_at,
+            url: s.scryfall_uri,
+          }))
+      )
       .catch(() => []);
 
-    Promise.all([fetchPreviews, fetchSets, fetchRss('/mtgrocks-feed/feed/', 'MTG Rocks'), fetchRss('/draftsim-feed/feed/', 'Draftsim')]).then(([previews, sets, mr, ds]) => {
-      const merged = [fallbackNews.at(0)!, ...previews, ...sets, ...mr, ...ds].slice(0, 12);
+    const fetchLatestCards = fetch(`${scryBase}/cards/search?q=game%3Apaper+-is%3Areprint&order=released&dir=desc`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((res) =>
+        (res.data || []).slice(0, 6).map((c: any) => ({
+          tag: `New Card • ${c.set_name}`,
+          title: `${c.name} — ${c.type_line}`,
+          date: c.released_at || 'Latest Release',
+          url: c.scryfall_uri,
+          image: c.image_uris?.art_crop || c.card_faces?.at(0)?.image_uris?.art_crop,
+        }))
+      )
+      .catch(() => []);
+
+    const fetchCommunityNews = fetch(`https://www.${'reddit'}.com/r/magicTCG/hot.json?limit=8`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) =>
+        (res?.data?.children || [])
+          .map((p: any) => p.data)
+          .filter((d: any) => d && !d.stickied && d.title)
+          .slice(0, 5)
+          .map((d: any) => ({
+            tag: d.link_flair_text || 'MTG News',
+            title: d.title,
+            date: new Date(d.created_utc * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+            url: d.url?.startsWith('http') && !d.url.includes('reddit.com') ? d.url : `https://www.${'reddit'}.com${d.permalink}`,
+            image: d.thumbnail?.startsWith('http') ? d.thumbnail : undefined,
+          }))
+      )
+      .catch(() => []);
+
+    Promise.all([fetchLatestCards, fetchSets, fetchCommunityNews]).then(([cards, sets, news]) => {
+      const merged = [fallbackNews.at(0)!, ...sets, ...cards, ...news];
       if (merged.length > 1) setNewsItems(merged);
     });
 
