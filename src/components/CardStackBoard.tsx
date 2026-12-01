@@ -170,10 +170,11 @@ export const CardStackBoard: React.FC<Props> = ({
                                        else if (allInventory.some((i) => i.assignedDeck === null && i.name.toLowerCase() === card.name.toLowerCase())) { badgeType = 'in-spares'; badgeText = 'Spare Owned'; }
 
                     return (
-                      <div data-card-id={card.id}
+                                           <div data-card-id={card.id}
                         key={card.uid}
-                        onMouseEnter={() => { setLiftedCardId(card.id); setSwapSuggestions([]); }}
-                        onMouseLeave={() => setLiftedCardId(undefined)}
+                        onClick={(e) => { if (window.innerWidth < 640) { e.stopPropagation(); setLiftedCardId((id) => (id === card.id ? undefined : card.id)); setSwapSuggestions([]); } }}
+                        onMouseEnter={() => { if (window.innerWidth >= 640) { setLiftedCardId(card.id); setSwapSuggestions([]); } }}
+                        onMouseLeave={() => { if (window.innerWidth >= 640) setLiftedCardId(undefined); }}
                         onContextMenu={(e) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, card }); }}
                         style={{ marginTop: index === 0 ? 0 : '-118%', zIndex: isLifted ? 45 : index + 1 }}
                         className="relative transition-transform duration-150"
@@ -215,14 +216,17 @@ export const CardStackBoard: React.FC<Props> = ({
           );
         })}
       </div>
-      {contextMenu && (
-        <div style={{ top: contextMenu.y, left: contextMenu.x }} className="fixed z-50 w-52 rounded-xl border border-[#B5945B] bg-[#1A1410] shadow-2xl py-1.5 text-xs">
-          <div className="px-3 py-1 text-[10px] font-codex text-[#F5C767] border-b border-[#3A2D22] truncate">{contextMenu.card.name}</div>
-          <button type="button" onClick={() => openPrintingPicker(contextMenu.card)} className="w-full px-3 py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><Printer className="w-3.5 h-3.5 text-[#F5C767]" /> Change Set / Printing</button>
-          {onToggleFoil && <button type="button" onClick={() => onToggleFoil(contextMenu.card.id)} className="w-full px-3 py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><Sparkles className="w-3.5 h-3.5 text-[#F5C767]" /> Toggle Foil</button>}
-          <button type="button" onClick={() => setLiftedCardId(contextMenu.card.id)} className="w-full px-3 py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><ArrowLeftRight className="w-3.5 h-3.5 text-[#F5C767]" /> Stage Upgrade Swap</button>
-          <button type="button" onClick={() => onRemoveCard(contextMenu.card.id)} className="w-full px-3 py-1.5 text-left text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer border-t border-[#3A2D22] mt-1"><Trash2 className="w-3.5 h-3.5" /> Cut Card from Deck</button>
-        </div>
+           {contextMenu && (
+        <>
+          <div onClick={() => setContextMenu(null)} className="fixed inset-0 bg-black/60 z-40 sm:hidden" />
+          <div style={typeof window !== 'undefined' && window.innerWidth >= 640 ? { top: Math.min(contextMenu.y, window.innerHeight - 190), left: Math.min(contextMenu.x, window.innerWidth - 220) } : undefined} className="fixed inset-x-3 bottom-3 sm:inset-auto z-50 sm:w-52 rounded-2xl sm:rounded-xl border border-[#B5945B] bg-[#1A1410] shadow-2xl py-2 sm:py-1.5 text-sm sm:text-xs">
+            <div className="px-3.5 sm:px-3 py-1.5 sm:py-1 text-xs sm:text-[10px] font-codex font-bold text-[#F5C767] border-b border-[#3A2D22] truncate">{contextMenu.card.name}</div>
+            <button type="button" onClick={() => openPrintingPicker(contextMenu.card)} className="w-full px-3.5 sm:px-3 py-2 sm:py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><Printer className="w-3.5 h-3.5 text-[#F5C767]" /> Change Set / Printing</button>
+            {onToggleFoil && <button type="button" onClick={() => onToggleFoil(contextMenu.card.id)} className="w-full px-3.5 sm:px-3 py-2 sm:py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><Sparkles className="w-3.5 h-3.5 text-[#F5C767]" /> Toggle Foil</button>}
+            <button type="button" onClick={() => setLiftedCardId(contextMenu.card.id)} className="w-full px-3.5 sm:px-3 py-2 sm:py-1.5 text-left text-[#F3EAD8] hover:bg-[#281F18] flex items-center gap-2 cursor-pointer"><ArrowLeftRight className="w-3.5 h-3.5 text-[#F5C767]" /> Stage Upgrade Swap</button>
+            <button type="button" onClick={() => onRemoveCard(contextMenu.card.id)} className="w-full px-3.5 sm:px-3 py-2 sm:py-1.5 text-left text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer border-t border-[#3A2D22] mt-1"><Trash2 className="w-3.5 h-3.5" /> Cut Card from Deck</button>
+          </div>
+        </>
       )}
 
       {printingModalCard && (

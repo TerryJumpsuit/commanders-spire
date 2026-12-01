@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Search, Camera, Plus, Upload, LayoutDashboard, FlaskConical,
-  Library, ShoppingCart, Trash2, User, LogOut, Home, Users, Settings, Folder, Newspaper, Swords
+  Library, ShoppingCart, User, LogOut, Home, Users, Settings, Newspaper, Swords
 } from 'lucide-react';
 import type { CurrencyCode, DeckRecord, UserAccount } from '../db/ledgerDb';
 import { formatMoney } from '../services/scryfallService';
@@ -25,8 +25,8 @@ interface CodexHeaderProps {
   onOpenImport: () => void;
   decks: DeckRecord[];
   activeDeckName?: string;
-  onSelectDeck: (name: string) => void;
-  onDeleteDeck: (name: string) => void;
+  onSelectDeck?: (name: string) => void;
+  onDeleteDeck?: (name: string) => void;
   spareCount: number;
   shoppingTotal: number;
 }
@@ -53,19 +53,11 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
   onOpenCameraScanner,
   onOpenNewDeck,
   onOpenImport,
-  decks,
-  activeDeckName,
-  onSelectDeck,
-  onDeleteDeck,
+   decks,
   spareCount,
   shoppingTotal
 }) => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [folderFilter, setFolderFilter] = useState<string>('ALL');
-
-  const modeDecks = decks.filter((d) => (activeHub === 'sandbox' ? d.isSandbox : !d.isSandbox));
-  const folders = Array.from(new Set(modeDecks.map((d) => d.folder).filter(Boolean))) as string[];
-  const visibleDecks = folderFilter === 'ALL' ? modeDecks : modeDecks.filter((d) => d.folder === folderFilter);
 
     const navItems: Array<{ id: HubTab; label: string; icon: React.ElementType }> = [
     { id: 'home', label: 'Spire Gates', icon: Home },
@@ -140,23 +132,23 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
             <Plus className="w-3.5 h-3.5" /> New Deck
           </button>
 
-          <button
+                   <button
             type="button"
             onClick={onOpenImport}
-            className="bg-[#241B17] hover:bg-[#332620] border border-[#7C643E] text-[#F3EAD8] text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            className="hidden sm:flex bg-[#241B17] hover:bg-[#332620] border border-[#7C643E] text-[#F3EAD8] text-xs font-semibold px-3 py-1.5 rounded-lg items-center gap-1.5 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-[#B5945B]" /> Import CSV
           </button>
 
-                    <div
+          <div
             className="relative pb-1 -mb-1"
-            onMouseEnter={() => setProfileMenuOpen(true)}
-            onMouseLeave={() => setProfileMenuOpen(false)}
+            onMouseEnter={() => { if (window.innerWidth >= 640) setProfileMenuOpen(true); }}
+            onMouseLeave={() => { if (window.innerWidth >= 640) setProfileMenuOpen(false); }}
           >
             <button
               type="button"
               onClick={() => setProfileMenuOpen((open) => !open)}
-              className="flex items-center gap-2 bg-[#281F18] hover:bg-[#352920] border border-[#B5945B]/70 rounded-full pl-1.5 pr-3 py-1 text-xs font-semibold text-[#F3EAD8] cursor-pointer"
+              className="flex items-center gap-2 bg-[#281F18] hover:bg-[#352920] border border-[#B5945B]/70 rounded-full pl-1.5 pr-2.5 sm:pr-3 py-1 text-xs font-semibold text-[#F3EAD8] cursor-pointer"
             >
               {userAccount?.avatarUrl ? (
                 <img src={userAccount.avatarUrl} alt={currentUser || 'Guest'} className="w-6 h-6 rounded-full object-cover border border-[#F5C767]" />
@@ -165,11 +157,13 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
                   <User className="w-3.5 h-3.5" />
                 </span>
               )}
-               <span className="max-w-[110px] truncate">{userAccount?.displayName || currentUser || 'Guest Commander'}</span>
+              <span className="max-w-[82px] sm:max-w-[110px] truncate">{userAccount?.displayName || currentUser || 'Guest'}</span>
             </button>
 
             {profileMenuOpen && (
-              <div className="absolute right-0 top-full w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-xs">
+              <>
+                <div onClick={() => setProfileMenuOpen(false)} className="fixed inset-0 bg-black/65 z-40 sm:hidden" />
+                <div className="fixed inset-x-3 bottom-3 max-h-[82vh] overflow-y-auto sm:inset-auto sm:right-0 sm:top-full sm:w-60 rounded-2xl border border-[#B5945B] bg-[#1B1512] shadow-2xl py-2 z-50 text-sm sm:text-xs">
                 <div className="px-3.5 py-2 border-b border-[#3A2D22]">
                   <div className="font-codex font-bold text-[#F5C767] flex items-center justify-between">
                     <span>{userAccount?.displayName || currentUser || 'Guest Visitor'}</span>
@@ -200,13 +194,14 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
                         <LogOut className="w-3.5 h-3.5" /> Sign Out
                       </button>
                     </>
-                  ) : (
+                                   ) : (
                     <button type="button" onClick={() => { onOpenAuthModal(); setProfileMenuOpen(false); }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-[#F5C767] font-bold hover:bg-[#2A2019] cursor-pointer">
                       <User className="w-3.5 h-3.5" /> Sign In / Claim Account
                     </button>
                   )}
                 </div>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -233,32 +228,7 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
         </div>
       )}
 
-      {(activeHub === 'decks' || activeHub === 'sandbox') && modeDecks.length > 0 && (
-        <div className="max-w-[1600px] mx-auto px-4 pt-2.5 flex items-center gap-2 overflow-x-auto">
-          {folders.length > 0 && (
-            <div className="flex items-center gap-1 pr-2 border-r border-[#7C643E]/40 text-[11px]">
-              <Folder className="w-3.5 h-3.5 text-[#B5945B]" />
-              <select value={folderFilter} onChange={(e) => setFolderFilter(e.target.value)} className="bg-[#14100E] border border-[#4A3828] rounded px-2 py-1 text-[#F3EAD8] outline-none">
-                <option value="ALL">All Folders ({modeDecks.length})</option>
-                {folders.map((f) => <option key={f} value={f}>{f}</option>)}
-              </select>
-            </div>
-          )}
-          {visibleDecks.map((deck) => {
-            const isCurrent = deck.name === activeDeckName;
-            return (
-              <div key={deck.name} className={`flex items-center px-3.5 py-1.5 text-xs font-codex font-bold cursor-pointer ${isCurrent ? 'leather-bookmark leather-bookmark-active' : 'leather-bookmark'}`}>
-                <button type="button" onClick={() => onSelectDeck(deck.name)} className="truncate max-w-[170px] cursor-pointer">
-                  {deck.name}
-                </button>
-                <button type="button" onClick={(e) => { e.stopPropagation(); onDeleteDeck(deck.name); }} title={`Remove ${deck.name}`} className="ml-2 text-[#7C643E] hover:text-rose-400 transition cursor-pointer">
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </header>
+        </header>
   );
 };
+
