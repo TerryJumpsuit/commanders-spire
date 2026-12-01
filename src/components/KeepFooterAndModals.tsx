@@ -133,7 +133,7 @@ export const MultiverseDispatchView: React.FC = () => {
         title: `${c.name} — ${c.type_line}`,
         date: c.released_at || 'New Spoiler',
         url: c.scryfall_uri,
-        image: c.image_uris?.art_crop || c.card_faces?.[0]?.image_uris?.art_crop,
+                image: c.image_uris?.art_crop || c.card_faces?.at(0)?.image_uris?.art_crop,
       })))
       .catch(() => []);
 
