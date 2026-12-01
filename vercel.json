@@ -1,6 +1,6 @@
 {
   "rewrites": [
-        { "source": "/supabase-api/:path*", "destination": "https://supabase.co*" },
+    { "source": "/supabase-api/:path*", "destination": "/api/supabase-proxy" },
     { "source": "/scryfall-api/(.*)", "destination": "https://scryfall.com" },
     { "source": "/yt-feed/(.*)", "destination": "https://youtube.com" },
     { "source": "/mtgrocks-feed/(.*)", "destination": "https://mtgrocks.com" },
