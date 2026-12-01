@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Plus, Upload, Sparkles, ShieldAlert, Lock, Globe, FolderPlus, ExternalLink, ShieldCheck, } from 'lucide-react';
+import { Plus, Upload, Sparkles, ShieldAlert, Lock, Globe, FolderPlus, ExternalLink, ShieldCheck, Trash2 } from 'lucide-react';
 import { db, type ScryfallCacheEntry, type CardRole, type CurrencyCode, type DeckRecord, type SiteConfig, type InventoryCard } from './db/ledgerDb';
 import { importArchidektToTarget } from './services/workbookImporter';
 import { hydrateCardsFromScryfall, formatMoney, classifyRole } from './services/scryfallService';
@@ -118,10 +118,14 @@ export default function App() {
 
   const visibleDecks = useMemo(() => decks.filter((d) => (activeHub === 'sandbox' ? d.isSandbox : !d.isSandbox)), [decks, activeHub]);
   const activeDeck = visibleDecks.find((d) => d.name === selectedDeckName) || visibleDecks.at(0);
-  const activeDeckCards = useMemo(
+   const activeDeckCards = useMemo(
     () => (activeDeck ? allInventory.filter((c) => c.assignedDeck === activeDeck.name).sort((a, b) => (a.slot || 0) - (b.slot || 0)) : []),
     [allInventory, activeDeck]
   );
+  useEffect(() => {
+    const missing = activeDeckCards.map((c) => c.name).filter((n) => !cacheMap.has((n.split('//').at(0) || n).trim().toLowerCase()));
+    if (missing.length > 0) hydrateCardsFromScryfall(missing).catch(() => {});
+  }, [activeDeckCards, cacheMap]);
   const sim = useMemo(() => simulateDeck(activeDeckCards, allInventory, cacheMap), [activeDeckCards, allInventory, cacheMap]);
 
   const flashStatus = (msg: string) => { setStatusMsg(msg); setTimeout(() => setStatusMsg(''), 3500); };
@@ -314,11 +318,24 @@ export default function App() {
                                         <button type="button" onClick={() => { const f = prompt('Folder name:', activeDeck.folder || ''); if (f !== null) db.decks.update(activeDeck.id!, { folder: f.trim() || undefined }); }} className="px-2 py-0.5 rounded bg-[#14100E] border border-[#4A3828] text-[11px] flex items-center gap-1 cursor-pointer">
                         <FolderPlus className="w-3 h-3 text-[#B5945B]" /> {activeDeck.folder || 'Set Folder'}
                       </button>
-                      {activeDeck.isSandbox && (
+                                          {activeDeck.isSandbox && (
                         <button type="button" onClick={async () => { if (!canAddDeck(false)) return; await db.decks.update(activeDeck.id!, { isSandbox: false }); setActiveHub('decks'); flashStatus(`Promoted "${activeDeck.name}" to Arcane War Room!`); }} className="px-2.5 py-0.5 rounded bg-[#1E3A2F] border border-[#4CA67A]/60 text-[#8EE4B5] text-[11px] font-semibold cursor-pointer">
                           Promote to War Room →
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Delete "${activeDeck.name}" and remove all its cards from this deck?`)) return;
+                          await db.decks.where({ ownerUsername: activeOwner, name: activeDeck.name }).delete();
+                          await db.inventory.where({ ownerUsername: activeOwner, assignedDeck: activeDeck.name }).delete();
+                          setSelectedDeckName('');
+                          flashStatus(`Deleted "${activeDeck.name}".`);
+                        }}
+                        className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-rose-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete Deck
+                      </button>
                     </>
                   )}
                 </div>
