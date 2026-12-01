@@ -110,12 +110,13 @@ export const MultiverseDispatchView: React.FC = () => {
       .then((res) =>
         (res.data || [])
           .filter((s: any) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital && s.card_count > 0)
-          .slice(0, 4)
+          .slice(0, 2)
           .map((s: any) => ({
             tag: new Date(s.released_at) > new Date() ? 'Upcoming Set' : 'New Set',
             title: `${s.name} (${s.card_count} cards) — Full Set Gallery`,
             date: s.released_at,
             url: s.scryfall_uri,
+            image: s.icon_svg_uri,
           }))
       )
       .catch(() => []);
@@ -123,7 +124,7 @@ export const MultiverseDispatchView: React.FC = () => {
     const fetchLatestCards = fetch(`${scryBase}/cards/search?q=game%3Apaper+-is%3Areprint&order=released&dir=desc`)
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((res) =>
-        (res.data || []).slice(0, 6).map((c: any) => ({
+        (res.data || []).slice(0, 5).map((c: any) => ({
           tag: `New Card • ${c.set_name}`,
           title: `${c.name} — ${c.type_line}`,
           date: c.released_at || 'Latest Release',
@@ -139,19 +140,19 @@ export const MultiverseDispatchView: React.FC = () => {
         (res?.data?.children || [])
           .map((p: any) => p.data)
           .filter((d: any) => d && !d.stickied && d.title)
-          .slice(0, 5)
+          .slice(0, 4)
           .map((d: any) => ({
             tag: d.link_flair_text || 'MTG News',
             title: d.title,
             date: new Date(d.created_utc * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
             url: d.url?.startsWith('http') && !d.url.includes('reddit.com') ? d.url : `https://www.${'reddit'}.com${d.permalink}`,
-            image: d.thumbnail?.startsWith('http') ? d.thumbnail : undefined,
+            image: d.preview?.images?.at(0)?.source?.url?.replace(/&amp;/g, '&') || (d.thumbnail?.startsWith('http') ? d.thumbnail : undefined),
           }))
       )
       .catch(() => []);
 
     Promise.all([fetchLatestCards, fetchSets, fetchCommunityNews]).then(([cards, sets, news]) => {
-      const merged = [fallbackNews.at(0)!, ...sets, ...cards, ...news];
+      const merged = [fallbackNews.at(0)!, ...cards, ...sets, ...news, ...fallbackNews.slice(1)];
       if (merged.length > 1) setNewsItems(merged);
     });
 
@@ -186,8 +187,8 @@ export const MultiverseDispatchView: React.FC = () => {
            <div className="space-y-2.5 text-xs max-h-[420px] overflow-y-auto pr-1">
             {newsItems.map((item) => (
               <a key={item.title} href={item.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-[#16110E] hover:bg-[#201813] border border-[#4A3828] hover:border-[#B5945B] rounded-xl p-2.5 transition group">
-                                           {item.image ? (
-                  <img src={item.image} alt={item.title} className="w-16 h-12 rounded-lg object-cover border border-[#7C643E]/60 shrink-0 group-hover:border-[#F5C767]" />
+                                {item.image ? (
+                  <img src={item.image} alt={item.title} className={`w-16 h-12 rounded-lg border border-[#7C643E]/60 shrink-0 group-hover:border-[#F5C767] ${item.image.endsWith('.svg') ? 'object-contain p-2 bg-[#F5C767]/90' : 'object-cover'}`} />
                 ) : (
                   <div className="w-12 h-12 rounded-lg border border-[#7C643E]/60 bg-gradient-to-br from-[#281F18] to-[#14100E] flex items-center justify-center shrink-0 group-hover:border-[#F5C767]">
                     {item.tag.includes('Set') ? <Sparkles className="w-5 h-5 text-[#F5C767]" /> : <Newspaper className="w-5 h-5 text-[#F5C767]" />}
