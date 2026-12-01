@@ -2,8 +2,10 @@ export const config = { runtime: 'edge' };
 
 export default async function handler(req: Request) {
   const url = new URL(req.url);
-  const subPath = url.pathname.replace(/^\/supabase-api/, '') + url.search;
-  const target = `https://supabase.co${subPath}`;
+  const subPath = '/' + (url.searchParams.get('p') || '').replace(/^\/+/, '');
+  url.searchParams.delete('p');
+  const qs = url.searchParams.toString();
+  const target = `https://supabase.co${subPath}${qs ? `?${qs}` : ''}`;
   const headers = new Headers(req.headers);
   headers.set('host', 'llkbwwlgredoulnrdxho.supabase.co');
   headers.delete('x-forwarded-host');

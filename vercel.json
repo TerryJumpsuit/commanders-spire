@@ -1,11 +1,11 @@
 {
   "rewrites": [
-    { "source": "/supabase-api/:path*", "destination": "/api/supabase-proxy" },
+    { "source": "/api/supabase-proxy/:path*", "destination": "/api/supabase-proxy?p=:path*" },
     { "source": "/scryfall-api/(.*)", "destination": "https://scryfall.com" },
     { "source": "/yt-feed/(.*)", "destination": "https://youtube.com" },
     { "source": "/mtgrocks-feed/(.*)", "destination": "https://mtgrocks.com" },
     { "source": "/draftsim-feed/(.*)", "destination": "https://draftsim.com" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
 

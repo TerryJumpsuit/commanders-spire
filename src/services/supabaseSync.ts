@@ -4,7 +4,7 @@ import { db, type UserAccount } from '../db/ledgerDb';
 const rawUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
 const anon = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 const clientUrl = typeof window !== 'undefined' && !window.location.hostname.includes('localhost')
-  ? `${window.location.origin}/supabase-api`
+  ? `${window.location.origin}/api/supabase-proxy`
   : rawUrl;
 export const supabase = clientUrl && anon ? createClient(clientUrl, anon) : null;
 
