@@ -155,7 +155,7 @@ export default function App() {
       } else { await pullCloudVault(res.username); }
       localStorage.setItem('codex_user', res.username);
       setCurrentUser(res.username); setShowAuthModal(false); setAuthUsername(''); setAuthPassword('');
-      flashStatus(`Welcome Commander ${res.username} — Spire synced across devices!`); return;
+      flashStatus(`Welcome Commander ${res.username} — Keep synced across devices!`); return;
     }
     if (authMode === 'register') {
       if (await db.users.get(cleanUser)) { setAuthError('Username already taken.'); return; }
@@ -169,7 +169,7 @@ export default function App() {
     }
     localStorage.setItem('codex_user', cleanUser);
     setCurrentUser(cleanUser); setShowAuthModal(false); setAuthUsername(''); setAuthPassword('');
-    flashStatus(`Welcome Commander ${cleanUser} — your Spire is saved!`);
+    flashStatus(`Welcome Commander ${cleanUser} — your Keep is saved!`);
   };
 
   const handleAddCardToDeck = async (entry: ScryfallCacheEntry, autoRole: CardRole, foil: boolean) => {
@@ -421,7 +421,7 @@ export default function App() {
       {showAuthModal && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleAuthSubmit} className="leather-panel rounded-2xl max-w-md w-full p-6 space-y-4">
-                       <h2 className="font-codex text-base font-bold text-[#F5C767]">{authMode === 'register' ? 'Claim Your Spire Account' : "Enter Commander's Spire"}</h2>
+                       <h2 className="font-codex text-base font-bold text-[#F5C767]">{authMode === 'register' ? 'Claim Your Keep Account' : "Enter Commander's Keep"}</h2>
             <p className="text-[11px] text-[#B5A692]">Tip: Registering with <strong className="text-[#F5C767]">thomas</strong>, <strong className="text-[#F5C767]">admin</strong>, or <strong className="text-[#F5C767]">tester...</strong> unlocks full Admin Stress-Test Mode.</p>
             <div className="flex gap-2 text-xs">
               <button type="button" onClick={() => setAuthMode('register')} className={`flex-1 py-1.5 rounded-lg font-bold cursor-pointer ${authMode === 'register' ? 'arcane-active' : 'bg-[#14100E] text-[#B5A692]'}`}>Create Account</button>

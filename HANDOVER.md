@@ -1,0 +1,16 @@
+# HANDOVER: Commander's Keep (MTG Commander Deckbuilder & Collection Manager)
+- **Stack:** React 19 + TS + Vite + Tailwind + Dexie (`CommandersCodexDB_v4` in `src/db/ledgerDb.ts`) + Supabase (`@supabase/supabase-js`) + Vercel (`commanders-spire.vercel.app`). UK/GBP default.
+- **Workflow Rules (IMPORTANT):**
+  - User is a complete coding beginner (Windows PowerShell + VS Code).
+  - Use plain, non-technical language.
+  - Always give exact **"Find this → Replace with this"** snippets (<= 28 lines) and walk through one step at a time.
+- **Completed & Verified:**
+  - **Backend & Cloud Sync:** Supabase (`https://supabase.co`) configured in `.env` and Vercel. Edge proxy (`api/supabase-proxy.ts`) + `/api/(.*)` passthrough in `vercel.json` working across desktop & UK mobile. `admin` account (`is_admin: true`, `is_patron: true` / Guild Patron badge) and cross-device deck sync verified.
+  - **UI & Mobile UX:** `DeckChamberLobby.tsx` (commander art banners, `@username`, Bracket badge, mana bar, folders, grid/list), `DeckActionsMenu.tsx` + `+ New Deck` modal, click-persistent mobile profile drawer (`CodexHeader.tsx`), tap-to-inspect cards (`CardStackBoard.tsx`), UK GDPR Privacy Policy (`KeepFooterAndModals.tsx`).
+  - **Keep Taverna YouTube Feed (`KeepFooterAndModals.tsx`):** Working via `/yt-feed/feeds/videos.xml` proxy.
+- **Current In-Progress Issue (`MultiverseDispatchView` in `src/components/KeepFooterAndModals.tsx`):**
+  - Goal: Display live Scryfall upcoming/new sets (capped at 2 with gold SVG icons) + newest card previews (`art_crop` thumbnails) alongside `DailyMTG`, `EDHREC Dispatch`, and `MTGGoldfish News` (currently falling back to just those 3 static links).
+  - Note: Check `vercel.json` (`/scryfall-api/(.*)` -> `https://scryfall.com`) and `MultiverseDispatchView` in `src/components/KeepFooterAndModals.tsx` (`scryBase = '/scryfall-api'`).
+- **Next Actions (From Play-Testing):**
+  - Finish fixing `MultiverseDispatchView` news/sets/previews list in `src/components/KeepFooterAndModals.tsx`.
+  - [Add any additional play-test items here]

@@ -38,7 +38,7 @@ export const KeepGatesView: React.FC<GatesProps> = ({
       <div className="leather-panel rounded-2xl p-6 sm:p-8 relative overflow-hidden">
                <div className="max-w-3xl space-y-2">
           <div className="text-[11px] font-codex uppercase tracking-widest text-[#F5C767]">Arcane Stronghold • Commander Format</div>
-          <h2 className="font-codex text-2xl sm:text-3xl font-bold text-[#F3EAD8]">Welcome Commander, your Spire awaits.</h2>
+          <h2 className="font-codex text-2xl sm:text-3xl font-bold text-[#F3EAD8]">Welcome Commander, your Keep awaits.</h2>
           <p className="text-xs sm:text-sm text-[#C8B9A6] leading-relaxed">
             Ascend into your personal strategy spire. Enter any chamber below to tune decks, test builds in the Sparring Crucible, track owned spares, or browse The Arcane Guild Exchange.
           </p>
@@ -109,11 +109,11 @@ export const MultiverseDispatchView: React.FC = () => {
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((res) =>
         (res.data || [])
-          .filter((s: any) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital && s.card_count > 0)
+          .filter((s: any) => ['expansion', 'core', 'commander', 'masters'].includes(s.set_type) && !s.digital)
           .slice(0, 2)
           .map((s: any) => ({
             tag: new Date(s.released_at) > new Date() ? 'Upcoming Set' : 'New Set',
-            title: `${s.name} (${s.card_count} cards) — Full Set Gallery`,
+            title: `${s.name}${s.card_count ? ` (${s.card_count} cards)` : ''} — Full Set Gallery`,
             date: s.released_at,
             url: s.scryfall_uri,
             image: s.icon_svg_uri,
@@ -159,7 +159,7 @@ export const MultiverseDispatchView: React.FC = () => {
   return (
     <div className="space-y-4">
            <div className="leather-panel rounded-2xl p-4">
-        <h2 className="font-codex text-base font-bold text-[#F5C767]">Multiverse Dispatch &amp; Spire Taverna</h2>
+        <h2 className="font-codex text-base font-bold text-[#F5C767]">Multiverse Dispatch &amp; Keep Taverna</h2>
         <p className="text-xs text-[#B5A692]">Official Wizards of the Coast release schedules, set galleries, MTG news, and featured Commander gameplay episodes.</p>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -414,10 +414,10 @@ export const KeepFooter: React.FC<{
             <button type="button" onClick={() => setModal('disclaimer')} className="hover:text-[#F5C767] flex items-center gap-1 cursor-pointer"><Shield className="w-3.5 h-3.5 text-[#B5945B]" /> IP &amp; Fan Policy</button>
             {isAdmin && <button type="button" onClick={() => { setDraftCfg(siteConfig); setModal('admin'); }} className="text-[#F5C767] underline cursor-pointer">Admin Console</button>}
           </div>
-                   <span className="font-mono text-[11px] text-[#7C643E]">Commander&apos;s Spire • Beta v2.5.0-UK</span>
+                   <span className="font-mono text-[11px] text-[#7C643E]">Commander&apos;s Keep • Beta v2.5.0-UK</span>
         </div>
         <p className="text-[11px] text-[#8C7B68] leading-relaxed">
-          Commander&apos;s Spire is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+          Commander&apos;s Keep is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
         </p>
       </footer>
 
@@ -437,7 +437,7 @@ export const KeepFooter: React.FC<{
             )}
             {modal === 'faq' && siteConfig.faqs.map((f, i) => <div key={i} className="bg-[#14100E] p-3 rounded-xl"><div className="font-bold text-[#F5C767]">{f.q}</div><p className="text-[#B5A692] mt-1">{f.a}</p></div>)}
                      {modal === 'contact' && (
-              <form onSubmit={(e) => { e.preventDefault(); setModal(null); setContactEmail(''); setContactMsg(''); onFlash("Message dispatched to Commander's Spire Support!"); }} className="space-y-3">
+              <form onSubmit={(e) => { e.preventDefault(); setModal(null); setContactEmail(''); setContactMsg(''); onFlash("Message dispatched to Commander's Keep Support!"); }} className="space-y-3">
                 <input type="email" required value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="Your email address..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl px-3 py-2 outline-none" />
                 <textarea rows={4} required value={contactMsg} onChange={(e) => setContactMsg(e.target.value)} placeholder="Ask a question, report a bug, or request support..." className="w-full bg-[#14100E] border border-[#4A3828] rounded-xl p-3 outline-none" />
                 <button type="submit" className="arcane-btn px-4 py-2 rounded-xl font-bold cursor-pointer">Send Message</button>
@@ -445,7 +445,7 @@ export const KeepFooter: React.FC<{
             )}
                  {modal === 'privacy' && (
               <div className="space-y-2.5 text-[#C8B9A6] leading-relaxed">
-                <p><strong>UK GDPR &amp; Data Transparency:</strong> Commander&apos;s Spire uses a hybrid local-first and cloud-synced architecture. Your profile, decks, and inventory are cached locally in your browser&apos;s IndexedDB for offline speed and securely synced to our cloud database (hosted on Supabase in the EU/UK) when you sign in so you can access your account across devices.</p>
+                <p><strong>UK GDPR &amp; Data Transparency:</strong> Commander&apos;s Keep uses a hybrid local-first and cloud-synced architecture. Your profile, decks, and inventory are cached locally in your browser&apos;s IndexedDB for offline speed and securely synced to our cloud database (hosted on Supabase in the EU/UK) when you sign in so you can access your account across devices.</p>
                 <p><strong>Passwords &amp; Security:</strong> Passwords are encrypted and handled securely via Supabase Authentication—we never store plain-text passwords or sell personal data to third parties.</p>
                 <p><strong>Service Processors &amp; Public Decks:</strong> We use Supabase (authentication &amp; cloud storage), Vercel (hosting), and Scryfall (public card metadata). Decks marked Public appear in The Arcane Guild Exchange; toggle any deck to Private in Deck Actions to hide it.</p>
                 <p><strong>Your Rights &amp; Deletion:</strong> Under UK GDPR, you may export your decks anytime or request full deletion of your account and cloud vault data via Manage Account or by contacting the site administrator.</p>

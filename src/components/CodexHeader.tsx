@@ -60,7 +60,7 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
     const navItems: Array<{ id: HubTab; label: string; icon: React.ElementType }> = [
-    { id: 'home', label: 'Spire Gates', icon: Home },
+    { id: 'home', label: 'Keep Gates', icon: Home },
      { id: 'decks', label: 'Arcane War Room', icon: LayoutDashboard },
     { id: 'sandbox', label: 'Proving Grounds', icon: FlaskConical },
     { id: 'arena', label: 'The Battlements', icon: Swords },
@@ -76,16 +76,16 @@ export const CodexHeader: React.FC<CodexHeaderProps> = ({
             <button
           type="button"
           onClick={() => onSelectHub('home')}
-          title="Return to Commander's Spire Gates"
+          title="Return to Commander's Keep Gates"
           className="flex items-center gap-3 text-left group cursor-pointer"
         >
           <KeepCrestPlaceholder />
           <div>
             <h1 className="font-codex text-lg sm:text-xl font-bold text-[#F3EAD8] group-hover:text-[#F5C767] transition tracking-wider leading-tight">
-              Commander&apos;s Spire
+              Commander&apos;s Keep
             </h1>
             <p className="text-[11px] text-[#B5A692] codex-num">
-              {decks.filter((d) => !d.isSandbox).length} Decks • {spareCount} Spares • Return to Spire Gates
+              {decks.filter((d) => !d.isSandbox).length} Decks • {spareCount} Spares • Return to Keep Gates
             </p>
           </div>
         </button>

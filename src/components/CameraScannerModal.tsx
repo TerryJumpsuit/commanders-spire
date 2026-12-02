@@ -201,7 +201,7 @@ export const CameraScannerModal: React.FC<CameraScannerProps> = ({
     <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
       <div className="leather-panel rounded-2xl max-w-xl w-full p-5 space-y-3 text-xs max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b brass-divider pb-2">
-          <h2 className="font-codex text-base font-bold text-[#F5C767] flex items-center gap-2"><Camera className="w-4 h-4" /> Spire Card Scanner</h2>
+          <h2 className="font-codex text-base font-bold text-[#F5C767] flex items-center gap-2"><Camera className="w-4 h-4" /> Keep Card Scanner</h2>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setSlingerMode((s) => !s)} className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer ${slingerMode ? 'arcane-active' : 'bg-[#14100E] border border-[#4A3828] text-[#B5A692]'}`}><Zap className="w-3 h-3" /> {slingerMode ? 'Card-Slinger: ON' : 'Card-Slinger: OFF'}</button>
             <button type="button" onClick={onClose} className="text-[#B5A692] hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
