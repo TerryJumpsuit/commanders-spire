@@ -9,7 +9,7 @@ import { simulateDeck } from './engine/deckSimulator';
 import { CodexHeader, type HubTab } from './components/CodexHeader';
 import { ScryfallSearchBox } from './components/ScryfallSearchBox';
 import { BattlePlanSimulator } from './components/BattlePlanSimulator';
-import { BattlementsArenaView } from './components/BattlementsArenaView';
+import { BattlementsArenaView } from './components/TabletopBattlements';
 import { CameraScannerModal } from './components/CameraScannerModal';
 import { CardStackBoard } from './components/CardStackBoard';
 import { KeepGatesView, MultiverseDispatchView, AccountView, CommunityBlueprintsView, KeepFooter } from './components/KeepFooterAndModals';
