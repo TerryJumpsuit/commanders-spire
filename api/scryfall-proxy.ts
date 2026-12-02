@@ -1,9 +1,11 @@
 export const config = { runtime: 'edge' };
 
 export default async function handler(req: Request) {
-  const url = new URL(req.url);
-  const path = url.pathname.replace(/^\/scryfall-api/, '');
-  const target = `https://scryfall.com${path}${url.search}`;
+    const url = new URL(req.url);
+  const path = url.searchParams.get('path') || '';
+  url.searchParams.delete('path');
+  const qs = url.searchParams.toString();
+  const target = `https://scryfall.com{path}${qs ? `?${qs}` : ''}`;
 
   const res = await fetch(target, {
     headers: {
