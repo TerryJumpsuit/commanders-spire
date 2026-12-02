@@ -104,7 +104,7 @@ export const MultiverseDispatchView: React.FC = () => {
   const [activeEp, setActiveEp] = useState(fallbackEpisodes.at(0)!);
   const [playingInline, setPlayingInline] = useState(false);
        useEffect(() => {
-     const scryBase = 'https://scryfall.com';
+     const scryBase = 'https://api.scryfall.com';
     const fetchSets = fetch(`${scryBase}/sets`)
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((res) =>
