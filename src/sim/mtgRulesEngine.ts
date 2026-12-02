@@ -83,3 +83,88 @@ export function pickFairestAttackTarget<T extends { id: string; life: number; ba
     return threatB - threatA;
   })[0];
 }
+export interface CardKeywords {
+  haste: boolean; flying: boolean; reach: boolean; vigilance: boolean; lifelink: boolean;
+  deathtouch: boolean; trample: boolean; firstStrike: boolean; doubleStrike: boolean;
+  menace: boolean; defender: boolean; hexproof: boolean; indestructible: boolean; flash: boolean;
+}
+
+export function getKeywords(card: TableCard): CardKeywords {
+  const o = `${card.typeLine} ${card.oracleText}`.toLowerCase();
+  return {
+    haste: /\bhaste\b/.test(o), flying: /\bflying\b/.test(o), reach: /\breach\b/.test(o),
+    vigilance: /\bvigilance\b/.test(o), lifelink: /\blifelink\b/.test(o), deathtouch: /\bdeathtouch\b/.test(o),
+    trample: /\btrample\b/.test(o), firstStrike: /\bfirst strike\b/.test(o), doubleStrike: /\bdouble strike\b/.test(o),
+    menace: /\bmenace\b/.test(o), defender: /\bdefender\b/.test(o), hexproof: /\bhexproof\b/.test(o),
+    indestructible: /\bindestructible\b/.test(o), flash: /\bflash\b/.test(o),
+  };
+}
+
+export function canCreatureAttack(card: TableCard): { ok: boolean; reason?: string } {
+  if (!card.typeLine.toLowerCase().includes('creature')) return { ok: false, reason: 'Not a creature' };
+  const kw = getKeywords(card);
+  if (kw.defender) return { ok: false, reason: 'Defender cannot attack' };
+  if (card.tapped) return { ok: false, reason: 'Already tapped' };
+  if (card.summoningSick && !kw.haste) return { ok: false, reason: 'Summoning sickness (needs Haste)' };
+  return { ok: true };
+}
+
+export function canCreatureTapAbility(card: TableCard): { ok: boolean; reason?: string } {
+  if (card.tapped) return { ok: false, reason: 'Already tapped' };
+  if (card.typeLine.toLowerCase().includes('creature') && card.summoningSick && !getKeywords(card).haste) {
+    return { ok: false, reason: 'Summoning sickness (cannot tap creature yet)' };
+  }
+  return { ok: true };
+}
+export function canBlockAttacker(blocker: TableCard, attacker: TableCard): boolean {
+  if (!blocker.typeLine.toLowerCase().includes('creature') || blocker.tapped) return false;
+  const aKw = getKeywords(attacker), bKw = getKeywords(blocker);
+  if (aKw.flying && !bKw.flying && !bKw.reach) return false;
+  return true;
+}
+
+export function resolveCombatMath(
+  attackers: TableCard[], blockersMap: Record<string, TableCard[]>,
+  atkAnthem: { power: number; toughness: number }, defAnthem: { power: number; toughness: number }
+): { playerDamage: number; attackerLifelink: number; deadUids: string[] } {
+  let playerDamage = 0, attackerLifelink = 0;
+  const deadUids: string[] = [];
+  attackers.forEach((atk) => {
+    const aKw = getKeywords(atk);
+    const hits = aKw.doubleStrike ? 2 : 1;
+    const atkPow = Math.max(0, atk.power + atk.counters + atkAnthem.power) * hits;
+    const atkTgh = atk.toughness + atk.counters + atkAnthem.toughness;
+    const blks = blockersMap[atk.uid] || [];
+    if (blks.length === 0) {
+      playerDamage += atkPow;
+      if (aKw.lifelink) attackerLifelink += atkPow;
+      return;
+    }
+    let remPow = atkPow, totalBlkPow = 0;
+    blks.forEach((b) => {
+      const bKw = getKeywords(b);
+      const bTgh = b.toughness + b.counters + defAnthem.toughness;
+      totalBlkPow += Math.max(0, b.power + b.counters + defAnthem.power) * (bKw.doubleStrike ? 2 : 1);
+      const lethal = aKw.deathtouch ? 1 : bTgh;
+      if (remPow >= lethal && !bKw.indestructible) deadUids.push(b.uid);
+      remPow = Math.max(0, remPow - lethal);
+    });
+    if (aKw.trample && remPow > 0) playerDamage += remPow;
+    if (aKw.lifelink) attackerLifelink += atkPow;
+    const blkDeathtouch = blks.some((b) => getKeywords(b).deathtouch && Math.max(0, b.power + b.counters + defAnthem.power) > 0);
+    if ((blkDeathtouch || totalBlkPow >= atkTgh) && !aKw.indestructible) deadUids.push(atk.uid);
+  });
+  return { playerDamage, attackerLifelink, deadUids };
+}
+export function hasAnyLegalPlay(opts: {
+  hand: TableCard[]; commandZone: TableCard[]; battlefield: TableCard[]; commanderTax: number;
+  isMyTurn: boolean; hasPriority: boolean; phase: TurnPhase; stackEmpty: boolean; landPlayed: boolean; availableMana: number;
+}): boolean {
+  if (!opts.hasPriority) return false;
+  if (opts.hand.some((c) => canPlayCard(c, opts).ok)) return true;
+  if (opts.commandZone.some((c) => canPlayCard({ ...c, cmc: c.cmc + opts.commanderTax }, opts).ok)) return true;
+  if (opts.isMyTurn && opts.phase === 'Combat' && opts.stackEmpty && opts.battlefield.some((c) => canCreatureAttack(c).ok)) {
+    return true;
+  }
+  return false;
+}
