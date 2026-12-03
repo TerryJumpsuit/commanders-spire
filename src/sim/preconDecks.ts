@@ -16,7 +16,7 @@ export const OFFICIAL_PRECONS: PreconOption[] = [
 
 export async function fetchPreconCards(precon: PreconOption): Promise<any[]> {
   try {
-    const base = 'https://' + '://scryfall.com';
+        const base = 'https://scryfall.com';
     const cmdRes = await fetch(`${base}/cards/named?fuzzy=${encodeURIComponent(precon.commander)}`);
     const cmdCard = cmdRes.ok ? [await cmdRes.json()] : [];
     const res = await fetch(`${base}/cards/search?q=${precon.query}&unique=cards&order=edhrec`);

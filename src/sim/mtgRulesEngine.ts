@@ -168,3 +168,61 @@ export function hasAnyLegalPlay(opts: {
   }
   return false;
 }
+export const KEYWORD_DEFINITIONS: Record<string, string> = {
+  Haste: 'Can attack and tap for abilities the turn it enters.',
+  Flying: 'Can only be blocked by creatures with flying or reach.',
+  Reach: 'This creature can block creatures with flying.',
+  Vigilance: 'Attacking does not cause this creature to tap.',
+  Lifelink: 'Damage dealt by this creature also heals you for that much life.',
+  Deathtouch: 'Any amount of damage this deals to a creature is lethal.',
+  Trample: 'Excess combat damage carries over to the defending player.',
+  'First Strike': 'Deals combat damage before creatures without first strike.',
+  'Double Strike': 'Deals both first-strike and regular combat damage.',
+  Menace: 'Cannot be blocked except by two or more creatures.',
+  Defender: 'This creature cannot attack.',
+  Hexproof: 'Cannot be the target of spells or abilities opponents control.',
+  Indestructible: 'Damage and destroy effects do not destroy this permanent.',
+  Flash: 'You may cast this spell any time you could cast an instant.',
+};
+
+export function getCardKeywordReminders(card: TableCard): Array<{ keyword: string; text: string }> {
+  const hay = `${card.typeLine} ${card.oracleText}`.toLowerCase();
+  return Object.entries(KEYWORD_DEFINITIONS).filter(([kw]) => new RegExp(`\\b${kw.toLowerCase()}\\b`).test(hay)).map(([keyword, text]) => ({ keyword, text }));
+}
+
+export function evaluateOpeningHand(hand: TableCard[]): { verdict: 'KEEP' | 'MULLIGAN'; summary: string; lands: number; ramp: number; earlyPlays: number; avgCmc: string } {
+  const lands = hand.filter((c) => c.typeLine.toLowerCase().includes('land')).length;
+  const nonLands = hand.filter((c) => !c.typeLine.toLowerCase().includes('land'));
+  const ramp = nonLands.filter((c) => c.cmc <= 2 && /add \{|search your library for a .*land/i.test(c.oracleText)).length;
+  const earlyPlays = nonLands.filter((c) => c.cmc <= 3).length;
+  const avgCmc = nonLands.length ? (nonLands.reduce((s, c) => s + c.cmc, 0) / nonLands.length).toFixed(1) : '0.0';
+   if (lands >= 2 && lands <= 4 && earlyPlays >= 2) return { verdict: 'KEEP', summary: `${lands} lands and ${earlyPlays} early plays. A solid start.`, lands, ramp, earlyPlays, avgCmc };
+  return { verdict: 'MULLIGAN', summary: lands < 2 ? 'Low on lands — risky mana start.' : lands > 4 ? 'Land-heavy hand — low action.' : 'High mana curve — slow opening.', lands, ramp, earlyPlays, avgCmc };
+}
+
+export function getCardManaOutput(card: TableCard): string[] {
+  const m = card.oracleText.match(/add ((?:\{[WUBRGC]\})+)/i);
+  if (m) return m[1].toUpperCase().replace(/[{}]/g, '').split('');
+  if (/add one mana of any color/i.test(card.oracleText)) return ['G'];
+  const basicMap: Record<string, string> = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
+  const basic = Object.entries(basicMap).find(([k]) => card.typeLine.toLowerCase().includes(k));
+  if (basic) return [basic[1]];
+  return card.typeLine.toLowerCase().includes('land') ? ['C'] : [];
+}
+
+export function getAttachmentStats(card: TableCard): { power: number; toughness: number } {
+  const m = card.oracleText.match(/(?:equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)/i);
+  return m ? { power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) } : { power: 0, toughness: 0 };
+}
+
+export function getPlaneswalkerAbilities(card: TableCard): Array<{ delta: number; label: string; text: string }> {
+  return card.oracleText.split('\n').map((line) => line.match(/^([+-]?\d+|0):\s*(.+)$/)).filter(Boolean)
+    .map((m) => ({ delta: parseInt(m![1], 10), label: m![1], text: m![2] }));
+}
+
+export function getCombatClashOutcome(atkDead: boolean, blkCount: number, blkDeadCount: number): 'unblocked' | 'bounce' | 'kill' | 'trade' {
+  if (blkCount === 0) return 'unblocked';
+  if (!atkDead && blkDeadCount === 0) return 'bounce';
+  return atkDead && blkDeadCount > 0 ? 'trade' : atkDead ? 'bounce' : 'kill';
+}
+
