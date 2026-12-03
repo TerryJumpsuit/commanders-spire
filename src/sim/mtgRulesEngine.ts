@@ -226,3 +226,17 @@ export function getCombatClashOutcome(atkDead: boolean, blkCount: number, blkDea
   return atkDead && blkDeadCount > 0 ? 'trade' : atkDead ? 'bounce' : 'kill';
 }
 
+export function canPayManaCost(manaCost: string, availableSources: string[][], extraTax = 0): { ok: boolean; reason?: string } {
+  const tokens = (manaCost.match(/\{[^}]+\}/g) || []).map((t) => t.replace(/[{}]/g, '').toUpperCase());
+  const coloredReqs = tokens.filter((t) => ['W', 'U', 'B', 'R', 'G'].includes(t));
+  const genericReq = tokens.filter((t) => /^\d+$/.test(t)).reduce((s, n) => s + Number(n), 0) + extraTax;
+  if (availableSources.length < coloredReqs.length + genericReq) return { ok: false, reason: `Not enough mana (need ${coloredReqs.length + genericReq}, have ${availableSources.length})` };
+  const used = new Set<number>();
+  for (const col of coloredReqs) {
+    const idx = availableSources.findIndex((src, i) => !used.has(i) && (src.includes(col) || src.includes('ANY')));
+    if (idx === -1) return { ok: false, reason: `Missing {${col}} mana source` };
+    used.add(idx);
+  }
+  return { ok: true };
+}
+

@@ -89,8 +89,8 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     return a;
   };
 
-  const startMatch = async () => {
-    setLoadingMatch(true);
+   const startMatch = async () => {
+    setLoadingMatch(true); setStarted(true); setOpeningOverlay(true);
     const activeDeck = decks.find((d) => d.name === selectedDeckName) || decks[0];
     const myCards: ExtCard[] = [];
     if (activeDeck) {
@@ -98,46 +98,33 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         const key = (row.name.split('//').at(0) || row.name).trim().toLowerCase();
         const meta = cacheMap.get(key);
         for (let i = 0; i < Math.max(1, row.qty || 1); i++) {
-          myCards.push({
-            uid: `me-${row.id}-${i}`, name: meta?.displayName || row.name, manaCost: meta?.manaCost || '', cmc: meta?.cmc ?? 2,
-            typeLine: meta?.typeLine || 'Spell', oracleText: meta?.oracleText || '', imageNormal: row.customImageUrl || meta?.imageNormal || '',
-            power: 2, toughness: 2, counters: 0, tapped: false, summoningSick: true, isCommander: row.role === 'Commander', ownerId: 'p1', isFoil: Boolean((row as any).isFoil || (row as any).foil),
-          });
+          myCards.push({ uid: `me-${row.id}-${i}`, name: meta?.displayName || row.name, manaCost: meta?.manaCost || '', cmc: meta?.cmc ?? 2, typeLine: meta?.typeLine || 'Spell', oracleText: meta?.oracleText || '', imageNormal: row.customImageUrl || meta?.imageNormal || '', power: 2, toughness: 2, counters: 0, tapped: false, summoningSick: true, isCommander: row.role === 'Commander', ownerId: 'p1', isFoil: Boolean((row as any).isFoil || (row as any).foil) });
         }
       });
     }
- if (myCards.length === 0) {
-   const fb = await fetchPreconCards(OFFICIAL_PRECONS[3]);
-   fb.forEach((c: any, i: number) => myCards.push({ uid: `me-fb-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || 'Spell', oracleText: c.oracle_text || '', imageNormal: c.image_uris?.normal || '', power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, isCommander: i === 0, ownerId: 'p1', isFoil: i % 5 === 0 }));
- }
- const myCmd = myCards.filter((c) => c.isCommander);
- const myLib = shuffle(myCards.filter((c) => !c.isCommander));
-    const newSeats: SeatState[] = [{
-      id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false,
-      library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd,
-    }];
-       for (let idx = 0; idx < podSize - 1; idx++) {
+    if (myCards.length === 0) {
+      const fb = await fetchPreconCards(OFFICIAL_PRECONS[3]);
+      fb.forEach((c: any, i: number) => myCards.push({ uid: `me-fb-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || 'Spell', oracleText: c.oracle_text || '', imageNormal: c.image_uris?.normal || '', power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, isCommander: i === 0, ownerId: 'p1', isFoil: i % 5 === 0 }));
+    }
+    const myCmd = myCards.filter((c) => c.isCommander);
+    const myLib = shuffle(myCards.filter((c) => !c.isCommander));
+    const newSeats: SeatState[] = [{ id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false, library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd }];
+    setSeats([...newSeats]);
+    for (let idx = 0; idx < podSize - 1; idx++) {
+      await new Promise((r) => setTimeout(r, 120));
       const precon = OFFICIAL_PRECONS.find((p) => p.id === aiOpponents[idx]) || OFFICIAL_PRECONS[idx];
       const raw = await fetchPreconCards(precon);
-      const cards: TableCard[] = raw.map((c: any, i: number) => ({
-        uid: `ai-${idx}-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || 'Spell',
-        oracleText: c.oracle_text || '', imageNormal: c.image_uris?.normal || c.card_faces?.at(0)?.image_uris?.normal || '',
-        power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true,
-        isCommander: c.name.toLowerCase().includes(precon.commander.split(',').at(0)!.toLowerCase()), ownerId: `ai-${idx}`,
-      }));
-      const cmd = cards.filter((c) => c.isCommander).slice(0, 1);
-      const lib = shuffle(cards.filter((c) => !cmd.includes(c)));
-      newSeats.push({
-        id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`,
-        isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false,
-        library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd,
-      });
+      const cards: TableCard[] = raw.map((c: any, i: number) => ({ uid: `ai-${idx}-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || 'Spell', oracleText: c.oracle_text || '', imageNormal: c.image_uris?.normal || c.card_faces?.at(0)?.image_uris?.normal || '', power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, isCommander: i === 0, ownerId: `ai-${idx}` }));
+      const cmd = cards.slice(0, 1);
+      const lib = shuffle(cards.slice(1));
+      newSeats.push({ id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`, isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false, library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd });
+      setSeats([...newSeats]);
     }
     const firstIdx = Math.floor(Math.random() * newSeats.length);
-    setSeats(newSeats); setActiveSeatIdx(firstIdx); setPrioritySeatIdx(firstIdx); setPhase('Main 1'); setTurnNumber(1);
+    setActiveSeatIdx(firstIdx); setPrioritySeatIdx(firstIdx); setPhase('Main 1'); setTurnNumber(1);
     setStack([]); setAttackers([]); setMulliganCount(0); setMulliganBottomsLeft(0); setCanMulligan(true);
     setGameLog([{ id: 'init', text: `${newSeats[firstIdx].name} won the roll and goes first!`, isPhase: true }]);
-    setLoadingMatch(false); setStarted(true); setOpeningOverlay(true);
+    setLoadingMatch(false);
     setStatusBanner(`Turn 1 — ${newSeats[firstIdx].name}'s Main 1`);
   };
   const mySeat = seats[0];

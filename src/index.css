@@ -150,3 +150,5 @@
 .animate-combat-lunge { animation: combatLunge 0.48s cubic-bezier(0.22, 1, 0.36, 1); }
 .animate-combat-recoil { animation: combatRecoil 0.42s ease-out; }
 .animate-float-up { animation: floatUpFade 1.1s ease-out forwards; }
+@keyframes commanderSlam { 0% { opacity: 0; transform: scale(1.65) translateY(-40px); } 65% { opacity: 1; transform: scale(0.96) translateY(4px); } 82% { transform: scale(1.02) translateY(-2px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+.animate-commander-slam { animation: commanderSlam 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
