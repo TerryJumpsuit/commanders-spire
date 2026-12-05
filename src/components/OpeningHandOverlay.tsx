@@ -4,29 +4,30 @@ import { type TableCard, evaluateOpeningHand, getCardKeywordReminders } from '..
 
 interface OpeningHandOverlayProps {
   seats: Array<{ id: string; name: string; commanderName: string; commanderImage: string }>;
-  firstSeatName: string; hand: TableCard[]; mulliganCount: number; bottomsLeft: number;
+  isReady?: boolean; firstSeatName: string; hand: TableCard[]; mulliganCount: number; bottomsLeft: number;
   onMulligan: () => void; onBottomCard: (card: TableCard) => void; onKeep: () => void;
 }
 
 export const OpeningHandOverlay: React.FC<OpeningHandOverlayProps> = ({
-  seats, firstSeatName, hand, mulliganCount, bottomsLeft, onMulligan, onBottomCard, onKeep,
+  seats, isReady = true, firstSeatName, hand, mulliganCount, bottomsLeft, onMulligan, onBottomCard, onKeep,
 }) => {
-  const [showIntro, setShowIntro] = useState(true);
+  const [minDelayDone, setMinDelayDone] = useState(false);
   const [hovered, setHovered] = useState<TableCard | null>(null);
-  useEffect(() => { const t = setTimeout(() => setShowIntro(false), 2100); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setMinDelayDone(true), 2800); return () => clearTimeout(t); }, []);
 
-   if (showIntro) {
+  if (!isReady || !minDelayDone) {
     return (
       <div className="fixed inset-0 z-50 keep-oak-table flex flex-col items-center justify-center p-4">
-        <div className="text-xs uppercase tracking-[0.25em] text-amber-300 font-bold mb-2">Preparing The Battlements • Shuffling Libraries</div>
-        <div className="w-64 h-1.5 rounded-full bg-stone-900 border border-amber-600/50 overflow-hidden mb-4"><div className="h-full bg-gradient-to-r from-amber-600 via-amber-300 to-amber-500 animate-pulse w-full" /></div>
-        <div className="grid grid-cols-2 gap-3 max-w-5xl w-full">
-          {seats.slice(1).map((s) => (<div key={s.id} className="relative h-44 rounded-2xl overflow-hidden brass-riveted-frame"><img src={s.commanderImage} alt={s.commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-3"><span className="text-[10px] uppercase text-amber-300 font-bold">{s.name}</span><span className="text-sm font-serif font-bold text-white">{s.commanderName}</span></div></div>))}
-          {seats[0] && (<div className={`${seats.length === 3 ? 'col-span-2' : ''} relative h-48 rounded-2xl overflow-hidden border-2 border-emerald-400/70 shadow-2xl`}><img src={seats[0].commanderImage} alt={seats[0].commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-4"><span className="text-[10px] uppercase text-emerald-300 font-bold">Your Commander • {seats[0].name}</span><span className="text-lg font-serif font-bold text-white">{seats[0].commanderName}</span></div></div>)}
+        <div className="text-xs uppercase tracking-[0.25em] text-amber-300 font-bold mb-2">Commanders Enter The Keep • Shuffling Libraries</div>
+        <div className="w-72 h-1.5 rounded-full bg-stone-900 border border-amber-600/50 overflow-hidden mb-5"><div className="h-full bg-gradient-to-r from-amber-600 via-amber-300 to-amber-500 animate-pulse w-full" /></div>
+        <div className="grid grid-cols-2 gap-3.5 max-w-5xl w-full">
+          {seats.slice(1).map((s, idx) => (<div key={s.id} style={{ animationDelay: `${idx * 220}ms` }} className="animate-commander-slam relative h-44 rounded-2xl overflow-hidden brass-riveted-frame"><img src={s.commanderImage} alt={s.commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-3"><span className="text-[10px] uppercase text-amber-300 font-bold">{s.name}</span><span className="text-sm font-serif font-bold text-white">{s.commanderName}</span></div></div>))}
+          {seats[0] && (<div style={{ animationDelay: `${seats.slice(1).length * 220}ms` }} className={`animate-commander-slam ${seats.length === 3 ? 'col-span-2' : ''} relative h-48 rounded-2xl overflow-hidden border-2 border-emerald-400/80 shadow-2xl`}><img src={seats[0].commanderImage} alt={seats[0].commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-4"><span className="text-[10px] uppercase text-emerald-300 font-bold">Your Commander • {seats[0].name}</span><span className="text-lg font-serif font-bold text-white">{seats[0].commanderName}</span></div></div>)}
         </div>
       </div>
     );
   }
+
   const evalInfo = evaluateOpeningHand(hand);
   const reminders = hovered ? getCardKeywordReminders(hovered) : [];
 
