@@ -5,9 +5,10 @@ import { OFFICIAL_PRECONS, fetchPreconCards, type PreconOption } from '../sim/pr
 import { OpeningHandOverlay } from './OpeningHandOverlay';
 import {
   type TurnPhase, type TableCard, type StackItem, canPlayCard, canPayManaCost, getCardManaOutput,
-  entersTapped, getAnthemBonus, detectEtbEffects, pickFairestAttackTarget, canCreatureAttack,
+  entersTapped, getAnthemBonus, pickFairestAttackTarget, canCreatureAttack,
   canCreatureTapAbility, canBlockAttacker, getKeywords, resolveCombatMath, hasAnyLegalPlay,
-  getEquipmentBonus, detectSpellEffect, tapManaForCost,
+  getEquipmentBonus, getEffectiveStats, tapManaForCost, getTargetSpec, getLegalTargets,
+  selectBestAiTarget, applyStateBasedActions, resolveAbilityEffect, parseCardAbilities, canActivateAbility,
 } from '../sim/mtgRulesEngine';
 
 interface BattlementsProps {
@@ -24,12 +25,14 @@ const PlaymatCard: React.FC<{
   card: TableCard; anthem: { power: number; toughness: number }; isAttacker?: boolean; isBlocker?: boolean;
   combatAnim?: 'lunge' | 'recoil'; compact?: boolean; onTap?: () => void;
   onCounter?: (delta: number) => void; onMove?: (dest: 'graveyard' | 'exile') => void;
-  onInspect?: (card: TableCard | null) => void; onEquip?: (card: TableCard) => void; equipActive?: boolean;
+  onInspect?: (card: TableCard | null) => void; onEquip?: (card: TableCard) => void; onActivate?: (card: TableCard) => void; equipActive?: boolean;
   equipmentBonus?: { power: number; toughness: number }; battlefield?: TableCard[]; currentTurn?: number;
-}> = ({ card, anthem, isAttacker, isBlocker, combatAnim, compact, onTap, onCounter, onMove, onInspect, onEquip, equipActive, equipmentBonus, battlefield = [], currentTurn }) => {
+  attackerTarget?: string;
+}> = ({ card, isAttacker, isBlocker, combatAnim, compact, onTap, onCounter, onMove, onInspect, onEquip, onActivate, equipActive, battlefield = [], currentTurn, attackerTarget }) => {
   const isCreature = card.typeLine.toLowerCase().includes('creature');
-  const effP = card.power + card.counters + (isCreature ? anthem.power + (equipmentBonus?.power || 0) : 0);
-  const effT = card.toughness + card.counters + (isCreature ? anthem.toughness + (equipmentBonus?.toughness || 0) : 0);
+  const effectiveStats = getEffectiveStats(card, battlefield);
+  const effP = isCreature ? effectiveStats.power : card.power;
+  const effT = isCreature ? effectiveStats.toughness : card.toughness;
   const sick = isCreature && (card.summoningSick || (currentTurn !== undefined && card.enteredTurn === currentTurn)) && !getKeywords(card, battlefield).haste;
   return (
     <div onClick={onTap} onMouseEnter={() => onInspect?.(card)} onMouseLeave={() => onInspect?.(null)} className={`relative group ${compact ? 'w-24 h-16' : 'w-32 h-20'} rounded-lg overflow-hidden brass-riveted-frame transition-all duration-200 cursor-pointer select-none bg-stone-950 ${equipActive ? 'ring-2 ring-violet-400' : ''} ${card.tapped ? 'rotate-12 opacity-80 translate-y-0.5' : ''} ${isAttacker ? 'ring-2 ring-red-500 border-red-400 -translate-y-1.5' : isBlocker ? 'ring-2 ring-emerald-400 border-emerald-300' : sick ? 'border-sky-400/70' : ''} ${combatAnim === 'lunge' ? 'animate-combat-lunge' : combatAnim === 'recoil' ? 'animate-combat-recoil' : ''}`}>
@@ -38,6 +41,7 @@ const PlaymatCard: React.FC<{
       {card.isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}
       <div className="absolute bottom-0.5 left-1 right-8 text-[9px] font-bold text-amber-100 truncate drop-shadow">{card.name}</div>
       {sick && <span className="absolute top-0.5 right-0.5 px-1 text-[8px] font-bold rounded bg-sky-950/90 text-sky-300 border border-sky-400/50">ZZZ</span>}
+      {isAttacker && attackerTarget && <span className="absolute top-0.5 left-0.5 px-1 text-[8px] font-bold rounded bg-red-950/95 text-red-200 border border-red-400/70">⚔ {attackerTarget}</span>}
       {card.counters !== 0 && <span className="absolute top-0.5 left-0.5 px-1 text-[9px] font-bold rounded bg-amber-950/95 text-amber-300 border border-amber-500/60">{card.counters > 0 ? `+${card.counters}/+${card.counters}` : `${card.counters}/${card.counters}`}</span>}
       {isCreature && <span className="absolute bottom-0.5 right-0.5 px-1.5 text-[10px] font-black rounded brass-plaque-badge text-amber-200">{effP}|{effT}</span>}
       {onCounter && onMove && (
@@ -47,6 +51,7 @@ const PlaymatCard: React.FC<{
           <button onClick={() => onMove('graveyard')} className="text-[9px] text-stone-300">GY</button>
           <button onClick={() => onMove('exile')} className="text-[9px] text-purple-300">EX</button>
           {onEquip && card.typeLine.toLowerCase().includes('equipment') && <button onClick={() => onEquip(card)} className="text-[9px] text-violet-300 font-bold">EQ</button>}
+          {onActivate && parseCardAbilities(card.oracleText).some((ability) => ability.kind === 'activated') && <button onClick={() => onActivate(card)} className="text-[9px] text-sky-300 font-bold">ACT</button>}
         </div>
       )}
     </div>
@@ -56,6 +61,7 @@ const PlaymatCard: React.FC<{
 interface SeatState {
   id: string; name: string; isHuman: boolean; precon?: PreconOption; life: number; commanderTax: number; landPlayed: boolean;
   library: TableCard[]; hand: TableCard[]; battlefield: TableCard[]; graveyard: TableCard[]; exile: TableCard[]; commandZone: TableCard[];
+  commanderDamageBySource?: Record<string, number>; hasLost?: boolean;
 }
 
 export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInventory, cacheMap }) => {
@@ -70,7 +76,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const [phase, setPhase] = useState<TurnPhase>('Main 1');
   const [turnNumber, setTurnNumber] = useState(1);
   const [stack, setStack] = useState<StackItem[]>([]);
-  const [attackers, setAttackers] = useState<string[]>([]);
+  const [attackers, setAttackers] = useState<Record<string, string>>({});
   const [blockers, setBlockers] = useState<Record<string, string[]>>({});
   const [selectedAtkUid, setSelectedAtkUid] = useState<string | null>(null);
   const [attackTargetId, setAttackTargetId] = useState<string>('');
@@ -90,10 +96,12 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const [menuOpen, setMenuOpen] = useState<'actions' | 'more' | null>(null);
   const [hoveredCard, setHoveredCard] = useState<TableCard | null>(null);
   const [equipSourceUid, setEquipSourceUid] = useState<string | null>(null);
-  const [pendingSpellTarget, setPendingSpellTarget] = useState<{ seatId: string; card: TableCard; fromCommand: boolean } | null>(null);
+  const [pendingSpellTarget, setPendingSpellTarget] = useState<{ seatId: string; card: TableCard; fromCommand: boolean; allowZero: boolean } | null>(null);
   const [stackPasses, setStackPasses] = useState<string[]>([]);
   const [attackerTargets, setAttackerTargets] = useState<Record<string, string>>({});
   const [declareBlockersStep, setDeclareBlockersStep] = useState(false);
+  const [commanderDamageBySource, setCommanderDamageBySource] = useState<Record<string, Record<string, number>>>({});
+  const [commanderReplacement, setCommanderReplacement] = useState<{ seatId: string; card: TableCard; destination: 'graveyard' | 'exile' } | null>(null);
 
   const addLog = (text: string, img?: string, isPhase = false) => setGameLog((p) => [{ id: `${Date.now()}-${Math.random()}`, text, img, isPhase }, ...p.slice(0, 69)]);
   const shuffle = (arr: TableCard[]) => {
@@ -128,7 +136,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     }
     const myCmd = myCards.filter((c) => c.isCommander);
     const myLib = shuffle(myCards.filter((c) => !c.isCommander));
-    const newSeats: SeatState[] = [{ id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false, library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd }];
+    const newSeats: SeatState[] = [{ id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false, library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd, commanderDamageBySource: {} }];
     setSeats([...newSeats]);
     for (let idx = 0; idx < podSize - 1; idx++) {
       await new Promise((r) => setTimeout(r, 120));
@@ -136,12 +144,12 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       const raw = await fetchPreconCards(precon);
       const cards: TableCard[] = raw.map((c: any, i: number) => ({ uid: `ai-${idx}-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || c.card_faces?.[0]?.type_line || 'Spell', oracleText: c.oracle_text || c.card_faces?.[0]?.oracle_text || '', imageNormal: c.image_uris?.large || c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.large || c.card_faces?.[0]?.image_uris?.normal || MTG_CARD_BACK, power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, enteredTurn: undefined, isCommander: i === 0, ownerId: `ai-${idx}` }));
       const cmd = cards.slice(0, 1), lib = shuffle(cards.slice(1));
-      newSeats.push({ id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`, isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false, library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd });
+      newSeats.push({ id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`, isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false, library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd, commanderDamageBySource: {} });
       setSeats([...newSeats]);
     }
     const firstIdx = Math.floor(Math.random() * newSeats.length);
     setActiveSeatIdx(firstIdx); setPrioritySeatIdx(firstIdx); setPhase('Main 1'); setTurnNumber(1);
-    setStack([]); setAttackers([]); setBlockers({}); setAttackTargetId('ai-0');
+    setStack([]); setAttackers({}); setBlockers({}); setAttackTargetId('ai-0');
     setMulliganCount(0); setMulliganBottomsLeft(0); setCanMulligan(true);
     setGameLog([{ id: 'init', text: `${newSeats[firstIdx].name} won the roll and goes first!`, isPhase: true }]);
     setLoadingMatch(false);
@@ -155,6 +163,17 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   }));
 
   const mySeat = seats[0];
+  const toRulesState = () => ({
+    players: seats.map((seat) => ({
+      id: seat.id, life: seat.life, commanderDamageBySource: commanderDamageBySource[seat.id] || {},
+      hasLost: seat.hasLost, battlefield: seat.battlefield, graveyard: seat.graveyard,
+      exile: seat.exile, hand: seat.hand, library: seat.library,
+    })),
+    activePlayerId: seats[activeSeatIdx]?.id || 'p1',
+    turnNumber,
+    stack,
+    commandZone: Object.fromEntries(seats.map((seat) => [seat.id, seat.commandZone])),
+  });
   const takeLondonMulligan = () => {
     if (!mySeat || !canMulligan || mulliganBottomsLeft > 0) return;
     const bottomsNeeded = mulliganCount, combined = shuffle([...mySeat.library, ...mySeat.hand]);
@@ -189,20 +208,79 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     setEquipSourceUid(equipment.uid);
     addLog(`Choose a creature to equip ${equipment.name}`);
   };
-  const playCardFromHand = (seatId: string, card: TableCard, fromCommand = false, targetUid?: string) => {
-    const seat = seats.find((s) => s.id === seatId);
-    if (!seat || (seatId === 'p1' && mulliganBottomsLeft > 0)) return;
-    const needsTarget = /\b(target)\b/i.test(card.oracleText);
-    if (needsTarget && !targetUid) {
-      setPendingSpellTarget({ seatId, card, fromCommand });
-      addLog(`Choose a target for ${card.name}`);
+  const activateCardAbility = (source: TableCard) => {
+    if (!mySeat || seats[prioritySeatIdx]?.id !== 'p1') return;
+    const abilities = parseCardAbilities(source.oracleText).filter((ability) => ability.kind === 'activated');
+    const ability = abilities.find((candidate) =>
+      canActivateAbility(
+        source,
+        candidate,
+        getUntappedManaCards(mySeat).filter((card) => card.uid !== source.uid),
+        turnNumber,
+        mySeat.battlefield,
+      ).ok,
+    );
+    if (!ability) {
+      addLog(`No legal activated ability on ${source.name}`);
       return;
     }
+    const manaCost = (ability.cost?.match(/\{[^}]+\}/g) || []).filter((pip) => !/^\{[TQ]\}$/i.test(pip)).join('');
+    const manaSources = getUntappedManaCards(mySeat).filter((card) => card.uid !== source.uid);
+    const paidSources = tapManaForCost(manaSources, manaCost);
+    const sacrificesSource = /sacrifice (?:this|~)/i.test(ability.cost || '');
+    updateSeat('p1', (seat) => ({
+      ...seat,
+      battlefield: seat.battlefield
+        .filter((card) => !(sacrificesSource && card.uid === source.uid))
+        .map((card) => card.uid === source.uid && /\{T\}/i.test(ability.cost || '')
+          ? { ...card, tapped: true }
+          : paidSources.some((manaSource) => manaSource.uid === card.uid) ? { ...card, tapped: true } : card),
+      graveyard: sacrificesSource ? [...seat.graveyard, source] : seat.graveyard,
+    }));
+    setStack((previous) => [{
+      id: `ability-${Date.now()}-${Math.random()}`, card: source, controllerId: 'p1',
+      controllerName: mySeat.name, abilityText: ability.effect, isAbility: true,
+    }, ...previous]);
+    setStackPasses([]);
+    setPrioritySeatIdx((prioritySeatIdx + 1) % seats.length);
+    addLog(`${source.name} ability activated`);
+  };
+  const playCardFromHand = (seatId: string, card: TableCard, fromCommand = false, targetUid?: string, targetSelectionDone = false) => {
+    const seat = seats.find((s) => s.id === seatId);
+    if (!seat || (seatId === 'p1' && mulliganBottomsLeft > 0)) return;
     const isMyTurn = seats[activeSeatIdx]?.id === seatId, hasPriority = seats[prioritySeatIdx]?.id === seatId;
     const tax = fromCommand ? seat.commanderTax : 0, isLand = card.typeLine.toLowerCase().includes('land');
     const check = canPlayCard({ ...card, cmc: card.cmc + tax }, { isMyTurn, hasPriority, phase, stackEmpty: stack.length === 0, landPlayed: seat.landPlayed, availableMana: openMana(seat) });
     if (!check.ok) { addLog(`Illegal move: ${check.reason}`); return; }
-    if (!isLand) { const pipChk = canPayManaCost(card.manaCost, getManaSources(seat), tax, card.cmc); if (!pipChk.ok) { addLog(`Cannot cast ${card.name}: ${pipChk.reason}`); return; } }
+    if (!isLand) {
+      const pipChk = canPayManaCost(card.manaCost, getManaSources(seat), tax, card.cmc);
+      if (!pipChk.ok) { addLog(`Cannot cast ${card.name}: ${pipChk.reason}`); return; }
+    }
+    const targetSpec = getTargetSpec(card.oracleText, seatId);
+    let resolvedTargetUid = targetUid;
+    if (targetSpec) {
+      const legalTargets = getLegalTargets(toRulesState(), targetSpec);
+      if (legalTargets.length === 0 && !targetSpec.allowZero) {
+        addLog(`No legal targets for ${card.name}; it cannot be cast`);
+        return;
+      }
+      if (resolvedTargetUid && !legalTargets.some(({ card: target }) => target.uid === resolvedTargetUid)) {
+        addLog(`Illegal target for ${card.name}`);
+        return;
+      }
+      if (!resolvedTargetUid && seat.isHuman && !targetSelectionDone && legalTargets.length > 0) {
+        setPendingSpellTarget({ seatId, card, fromCommand, allowZero: Boolean(targetSpec.allowZero) });
+        addLog(`Choose a legal target for ${card.name}`);
+        return;
+      }
+      if (!resolvedTargetUid && !seat.isHuman) {
+        resolvedTargetUid = selectBestAiTarget(toRulesState(), seatId, targetSpec)?.card.uid;
+        if (!resolvedTargetUid && !targetSpec.allowZero) {
+          addLog(`No legal targets for ${card.name}; it fizzles`);
+          return;
+        }
+      }
+    }
     if (seatId === 'p1') setCanMulligan(false);
     const tappedMana = isLand ? [] : tapManaForCost(getUntappedManaCards(seat), card.manaCost, tax, card.cmc);
     const etbTapped = entersTapped(card, seat.battlefield.filter((b) => b.typeLine.toLowerCase().includes('land')).length);
@@ -212,7 +290,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       battlefield: s.battlefield.map((b) => tappedMana.some((source) => source.uid === b.uid) ? { ...b, tapped: true } : b),
     }));
     if (isLand) { updateSeat(seatId, (s) => ({ ...s, battlefield: [...s.battlefield, { ...card, tapped: etbTapped, enteredTurn: turnNumber, summoningSick: false }] })); addLog(`${seat.name} played ${card.name}${etbTapped ? ' (enters tapped)' : ''}`, card.imageNormal); return; }
-    setStack((prev) => [{ id: `stk-${Date.now()}-${Math.random()}`, card, controllerId: seatId, controllerName: seat.name, targetUid, targetName: targetUid ? seats.flatMap((s) => s.battlefield).find((c) => c.uid === targetUid)?.name : undefined }, ...prev]);
+    setStack((prev) => [{ id: `stk-${Date.now()}-${Math.random()}`, card, controllerId: seatId, controllerName: seat.name, targetUid: resolvedTargetUid, targetName: resolvedTargetUid ? seats.flatMap((s) => s.battlefield).find((c) => c.uid === resolvedTargetUid)?.name : undefined }, ...prev]);
     setStackPasses([]);
     const nextPrio = (prioritySeatIdx + 1) % seats.length;
     setPrioritySeatIdx(nextPrio); addLog(`${seat.name} cast ${card.name} → Priority to ${seats[nextPrio]?.name}`, card.imageNormal);
@@ -221,87 +299,24 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     const top = stack[0];
     if (!top) return;
     setStack((prev) => prev.slice(1));
-    const t = top.card.typeLine.toLowerCase(), isPermanent = !t.includes('instant') && !t.includes('sorcery');
-    const etbTapped = isPermanent && entersTapped(top.card, 0);
-    updateSeat(top.controllerId, (s) => ({
-      ...s,
-      battlefield: isPermanent ? [...s.battlefield, { ...top.card, tapped: etbTapped, summoningSick: true, enteredTurn: turnNumber }] : s.battlefield,
-      graveyard: !isPermanent ? [...s.graveyard, top.card] : s.graveyard,
+    const resolved = resolveAbilityEffect(toRulesState(), top);
+    const sba = applyStateBasedActions(resolved.state, 'p1');
+    setSeats((previous) => previous.map((seat) => {
+      const statePlayer = sba.state.players.find((player) => player.id === seat.id);
+      if (!statePlayer) return seat;
+      return {
+        ...seat, life: statePlayer.life, hand: statePlayer.hand, library: statePlayer.library,
+        battlefield: statePlayer.battlefield, graveyard: statePlayer.graveyard, exile: statePlayer.exile,
+        commandZone: sba.state.commandZone[seat.id] || seat.commandZone, hasLost: statePlayer.hasLost,
+      };
     }));
-    const etb = detectEtbEffects(top.card);
-    if (etb.draw > 0) drawCards(top.controllerId, etb.draw);
-    if (etb.gainLife > 0) updateSeat(top.controllerId, (s) => ({ ...s, life: s.life + etb.gainLife }));
-    if (etb.tokenName && etb.tokenPT) createToken(top.controllerId, etb.tokenName, etb.tokenPT);
-    const spellEffect = detectSpellEffect(top.card, top.targetUid);
-    if (spellEffect.type === 'destroy-creatures') {
-      setSeats((prev) => prev.map((seat) => {
-        const destroyed = seat.battlefield.filter((card) => card.typeLine.toLowerCase().includes('creature') && !getKeywords(card).indestructible);
-        if (!destroyed.length) return seat;
-        addLog(`${destroyed.length} creature(s) destroyed by ${top.card.name}`);
-        return { ...seat, battlefield: seat.battlefield.filter((card) => !destroyed.includes(card)), graveyard: [...seat.graveyard, ...destroyed] };
-      }));
-      if (/fumigate/i.test(top.card.name) || /for each creature destroyed/i.test(top.card.oracleText)) {
-        const destroyedCount = seats.reduce((sum, seat) => sum + seat.battlefield.filter((card) => card.typeLine.toLowerCase().includes('creature') && !getKeywords(card).indestructible).length, 0);
-        updateSeat(top.controllerId, (seat) => ({ ...seat, life: seat.life + destroyedCount }));
-        addLog(`Fumigate gained ${destroyedCount} life`);
-      }
+    sba.eliminatedPlayerIds.forEach((id) => addLog(`${seats.find((seat) => seat.id === id)?.name || id} loses the game`));
+    const replacementPrompt = resolved.commanderReplacementPrompts[0] || sba.commanderReplacementPrompts[0];
+    if (replacementPrompt) {
+      const prompt = replacementPrompt;
+      setCommanderReplacement({ seatId: prompt.playerId, card: prompt.card, destination: prompt.destination });
     }
-    if (spellEffect.type === 'exile-creatures') {
-      setSeats((prev) => prev.map((seat) => {
-        const exiled = seat.battlefield.filter((card) => card.typeLine.toLowerCase().includes('creature'));
-        if (!exiled.length) return seat;
-        return { ...seat, battlefield: seat.battlefield.filter((card) => !exiled.includes(card)), exile: [...seat.exile, ...exiled] };
-      }));
-    }
-    if (spellEffect.type === 'destroy-target') {
-      setSeats((prev) => prev.map((seat) => {
-        const targets = seat.battlefield.filter((card) => card.uid === spellEffect.targetUid);
-        if (!targets.length) return seat;
-        return { ...seat, battlefield: seat.battlefield.filter((card) => card.uid !== spellEffect.targetUid), graveyard: [...seat.graveyard, ...targets] };
-      }));
-      addLog(`${top.targetName || 'Target'} was destroyed`);
-    }
-    if (spellEffect.type === 'exile-target') {
-      setSeats((prev) => prev.map((seat) => {
-        const targets = seat.battlefield.filter((card) => card.uid === spellEffect.targetUid);
-        if (!targets.length) return seat;
-        if (/path to exile/i.test(top.card.name)) {
-          const basic = seat.library.find((card) => card.typeLine.toLowerCase().includes('basic land'));
-          if (basic) {
-            addLog(`${seat.name} searched for a basic land and put ${basic.name} onto the battlefield tapped`);
-            return {
-              ...seat,
-              library: seat.library.filter((card) => card.uid !== basic.uid),
-              battlefield: [
-                ...seat.battlefield.filter((card) => card.uid !== spellEffect.targetUid),
-                { ...basic, tapped: true, enteredTurn: turnNumber, summoningSick: false },
-              ],
-              exile: [...seat.exile, ...targets],
-            };
-          }
-        }
-        return { ...seat, battlefield: seat.battlefield.filter((card) => card.uid !== spellEffect.targetUid), exile: [...seat.exile, ...targets] };
-      }));
-      addLog(`${top.targetName || 'Target'} was exiled`);
-    }
-    if (spellEffect.type === 'draw') drawCards(top.controllerId, spellEffect.count);
-    if (spellEffect.type === 'gain-life') updateSeat(top.controllerId, (s) => ({ ...s, life: s.life + spellEffect.count }));
-    if (spellEffect.type === 'counter-target') {
-      setStack((prev) => prev.filter((item) => item.id !== top.id));
-      addLog(`${top.targetName || 'Target'} was countered`);
-    }
-    if (spellEffect.type === 'put-counters') {
-      setSeats((prev) => prev.map((seat) => ({
-        ...seat,
-        battlefield: seat.battlefield.map((card) => card.uid === spellEffect.targetUid
-          ? { ...card, counters: card.counters + spellEffect.count }
-          : card),
-      })));
-      addLog(`${top.targetName || 'Target'} received ${spellEffect.count} +1/+1 counter(s)`);
-    }
-    if (spellEffect.type === 'create-token') {
-      for (let i = 0; i < spellEffect.count; i++) createToken(top.controllerId, spellEffect.name, [spellEffect.power, spellEffect.toughness]);
-    }
+    resolved.logs.forEach((message) => addLog(message));
     setPrioritySeatIdx(activeSeatIdx);
     setStackPasses([]);
     addLog(`${top.card.name} resolved (${top.controllerName})`, top.card.imageNormal);
@@ -332,13 +347,13 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     }
     const order: TurnPhase[] = ['Untap', 'Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End'];
     const idx = order.indexOf(phase);
-    if (phase === 'Combat' && attackers.length > 0) {
+    if (phase === 'Combat' && Object.keys(attackers).length > 0) {
       const atkSeat = seats[activeSeatIdx];
-      const atkCards = atkSeat.battlefield.filter((c) => attackers.includes(c.uid));
+      const atkCards = atkSeat.battlefield.filter((c) => attackers[c.uid]);
       const grouped = new Map<string, TableCard[]>();
       const deadAttackerUids = new Set<string>();
       atkCards.forEach((attacker) => {
-        const targetId = attackerTargets[attacker.uid] || attackTargetId || pickFairestAttackTarget(atkSeat.id, seats)?.id;
+        const targetId = attackers[attacker.uid] || attackerTargets[attacker.uid] || attackTargetId || pickFairestAttackTarget(atkSeat.id, seats)?.id;
         if (targetId) grouped.set(targetId, [...(grouped.get(targetId) || []), attacker]);
       });
       let totalLifelink = 0;
@@ -371,7 +386,22 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         targetAttackers.forEach((attacker) => { anims[attacker.uid] = blkMap[attacker.uid]?.length ? 'recoil' : 'lunge'; });
         setCombatAnims((p) => ({ ...p, ...anims }));
         setTimeout(() => setCombatAnims({}), 550);
-        const cmdDmgDealt = targetAttackers.filter((attacker) => attacker.isCommander && !(blkMap[attacker.uid]?.length)).reduce((sum, attacker) => sum + Math.max(0, attacker.power + attacker.counters), 0);
+        const commanderDamageDealt = targetAttackers
+          .filter((attacker) => attacker.isCommander && !(blkMap[attacker.uid]?.length))
+          .reduce<Record<string, number>>((damage, attacker) => {
+            damage[attacker.uid] = Math.max(0, attacker.power + attacker.counters);
+            return damage;
+          }, {});
+        const cmdDmgDealt = Object.values(commanderDamageDealt).reduce((sum, damage) => sum + damage, 0);
+        if (cmdDmgDealt > 0) {
+          setCommanderDamageBySource((previous) => ({
+            ...previous,
+            [target.id]: Object.entries(commanderDamageDealt).reduce(
+              (damage, [sourceId, amount]) => ({ ...damage, [sourceId]: (previous[target.id]?.[sourceId] || 0) + amount }),
+              { ...(previous[target.id] || {}) },
+            ),
+          }));
+        }
         if (cmdDmgDealt > 0) setCmdDamage((p) => ({ ...p, [`${atkSeat.id}->${target.id}`]: (p[`${atkSeat.id}->${target.id}`] || 0) + cmdDmgDealt }));
         if (res.playerDamage > 0) {
           setDmgPopups((p) => ({ ...p, [target.id]: res.playerDamage }));
@@ -380,6 +410,10 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         updateSeat(target.id, (seat) => ({
           ...seat,
           life: seat.life - res.playerDamage,
+          hasLost: seat.life - res.playerDamage <= 0 || Object.entries({
+            ...(commanderDamageBySource[target.id] || {}),
+            ...Object.fromEntries(Object.entries(commanderDamageDealt).map(([sourceId, amount]) => [sourceId, (commanderDamageBySource[target.id]?.[sourceId] || 0) + amount])),
+          }).some(([, damage]) => damage >= 21),
           graveyard: [...seat.graveyard, ...seat.battlefield.filter((card) => res.deadUids.includes(card.uid))],
           battlefield: seat.battlefield.filter((card) => !res.deadUids.includes(card.uid)),
         }));
@@ -398,7 +432,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             ? { ...card, tapped: !getKeywords(card, seat.battlefield).vigilance }
             : card),
       }));
-      setAttackers([]); setBlockers({}); setSelectedAtkUid(null);
+      setAttackers({}); setBlockers({}); setSelectedAtkUid(null);
       setAttackerTargets({});
       setDeclareBlockersStep(false);
     }
@@ -428,18 +462,19 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       const timer = setTimeout(() => passPriorityOrAdvance(), 650);
       return () => clearTimeout(timer);
     }
-    if (phase === 'Combat' && attackers.length > 0 && seats[prioritySeatIdx]?.id === 'p1') return;
+    if (phase === 'Combat' && Object.keys(attackers).length > 0 && seats[prioritySeatIdx]?.id === 'p1') return;
     const timer = setTimeout(() => {
       const land = active.hand.find((c) => c.typeLine.toLowerCase().includes('land'));
       if (!active.landPlayed && land) { playCardFromHand(active.id, land); return; }
       const spell = active.hand.find((c) => canPlayCard(c, { isMyTurn: true, hasPriority: true, phase, stackEmpty: true, landPlayed: active.landPlayed, availableMana: openMana(active) }).ok && canPayManaCost(c.manaCost, getManaSources(active), 0, c.cmc).ok);
       if (spell) { playCardFromHand(active.id, spell); return; }
-      if (phase === 'Combat' && attackers.length === 0) {
+      if (phase === 'Combat' && Object.keys(attackers).length === 0) {
         const ready = active.battlefield.filter((c) => canCreatureAttack(c, turnNumber, active.battlefield).ok).map((c) => c.uid);
         if (ready.length > 0) {
-          setAttackers(ready);
+          const targetId = pickFairestAttackTarget(active.id, seats)?.id || 'p1';
+          setAttackers(Object.fromEntries(ready.map((uid) => [uid, targetId])));
           setSelectedAtkUid(ready[0]);
-          setAttackerTargets(Object.fromEntries(ready.map((uid) => [uid, mySeat?.id || 'p1'])));
+          setAttackerTargets(Object.fromEntries(ready.map((uid) => [uid, targetId])));
           setPrioritySeatIdx(mySeat ? 0 : activeSeatIdx);
           setDeclareBlockersStep(true);
           addLog(`${active.name} attacks! Declare blockers or take damage.`);
@@ -449,7 +484,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       passPriorityOrAdvance();
     }, 650);
     return () => clearTimeout(timer);
-  }, [started, openingOverlay, simMode, activeSeatIdx, prioritySeatIdx, phase, stack.length, attackers.length, seats]);
+  }, [started, openingOverlay, simMode, activeSeatIdx, prioritySeatIdx, phase, stack.length, attackers, seats]);
 
   useEffect(() => {
     if (!started || openingOverlay || simMode !== 'ai' || !autoPassEnabled || mulliganBottomsLeft > 0 || scryCards.length > 0) return;
@@ -505,14 +540,16 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
           <div className="flex items-center gap-1.5 truncate">
             {active && <span className="px-1.5 py-0.5 rounded pin-brass font-black text-[9px] uppercase">Active</span>}
             <span className="font-serif font-bold text-amber-200 truncate">{opp.name}</span>
+            {opp.commandZone.map((commander) => (
+              <button key={commander.uid} onMouseEnter={() => setHoveredCard(commander)} onMouseLeave={() => setHoveredCard(null)} className="inline-flex items-center gap-1 px-1 py-0.5 rounded bg-amber-950/90 border border-amber-500/60 text-[8px] uppercase text-amber-200">
+                <img src={commander.imageNormal || MTG_CARD_BACK} onError={fallbackCardImage} alt="" className="h-7 w-5 object-cover rounded" /> Command Zone
+              </button>
+            ))}
             <button onClick={() => {
               setAttackTargetId(opp.id);
-              if (selectedAtkUid) setAttackerTargets((p) => ({ ...p, [selectedAtkUid]: opp.id }));
-              else if (attackers.length > 0) setAttackerTargets((p) => {
-                const next = { ...p };
-                attackers.forEach((uid) => { next[uid] = opp.id; });
-                return next;
-              });
+              const targetUids = selectedAtkUid ? [selectedAtkUid] : Object.keys(attackers).filter((uid) => attackers[uid] === 'p1');
+              setAttackerTargets((prev) => ({ ...prev, ...Object.fromEntries(targetUids.map((uid) => [uid, opp.id])) }));
+              if (targetUids.length) setAttackers((prev) => ({ ...prev, ...Object.fromEntries(targetUids.map((uid) => [uid, opp.id])) }));
             }} className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${isTarget ? 'bg-red-900 border-red-400 text-red-100' : 'bg-stone-900/90 border-amber-700/40 text-stone-400 hover:text-amber-200'}`}>🎯 Target</button>
           </div>
           <div className="flex items-center gap-1 text-[10px] font-bold">
@@ -523,7 +560,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             <span className="relative px-2 py-0.5 rounded bg-red-950/95 border border-amber-400/70 text-amber-100 font-extrabold text-xs">{opp.life}{dmgPopups[opp.id] && <span className="absolute -bottom-5 right-0 text-red-400 font-black text-sm animate-float-up">-{dmgPopups[opp.id]}</span>}</span>
           </div>
         </div>
-        <div className="relative flex flex-wrap gap-1.5 py-1">{opp.commandZone.map((cmd) => <PlaymatCard key={cmd.uid} card={cmd} anthem={getAnthemBonus(opp.battlefield)} compact onInspect={setHoveredCard} />)}{opp.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => <PlaymatCard key={c.uid} card={c} anthem={getAnthemBonus(opp.battlefield)} equipmentBonus={getEquipmentBonus(c, opp.battlefield)} battlefield={opp.battlefield} currentTurn={turnNumber} compact isAttacker={attackers.includes(c.uid)} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} onTap={() => attackers.includes(c.uid) && setSelectedAtkUid(c.uid)} />)}</div>
+        <div className="relative flex flex-wrap gap-1.5 py-1">{opp.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => <PlaymatCard key={c.uid} card={c} anthem={getAnthemBonus(opp.battlefield)} equipmentBonus={getEquipmentBonus(c, opp.battlefield)} battlefield={opp.battlefield} currentTurn={turnNumber} compact isAttacker={Boolean(attackers[c.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[c.uid])?.name} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} onTap={() => attackers[c.uid] && setSelectedAtkUid(c.uid)} />)}</div>
         <div className="relative flex flex-wrap gap-1 pt-1 border-t border-amber-800/30">{renderStackedLands(opp.battlefield.filter((c) => c.typeLine.toLowerCase().includes('land')), false)}</div>
       </div>
     );
@@ -547,8 +584,8 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
               </div>
               <div className="flex items-center gap-1">{(['Untap', 'Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End'] as TurnPhase[]).map((ph) => (<span key={ph} className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${phase === ph ? 'pin-brass' : 'bg-stone-950/70 text-stone-500 border border-stone-800'}`}>{ph === 'Main 1' ? 'M1' : ph === 'Main 2' ? 'M2' : ph.slice(0, 3)}</span>))}</div>
             </div>
-            {phase === 'Combat' && isMyTurn && <div className="w-full text-center text-[10px] font-bold uppercase text-red-300">Click creatures to declare attackers</div>}
-            {phase === 'Combat' && !isMyTurn && attackers.length > 0 && <div className="w-full text-center text-[10px] font-bold uppercase text-emerald-300">Select an enemy attacker, then click your creatures to block</div>}
+            {phase === 'Combat' && isMyTurn && <div className="w-full text-center text-[10px] font-bold uppercase text-red-300">Select each attacker, then choose its defending opponent</div>}
+            {phase === 'Combat' && !isMyTurn && Object.keys(attackers).length > 0 && <div className="w-full text-center text-[10px] font-bold uppercase text-emerald-300">Select an enemy attacker, then click your creatures to block</div>}
             {declareBlockersStep && (
               <div className="flex items-center justify-center gap-2">
                 <button onClick={() => setDeclareBlockersStep(false)} className="px-3 py-1.5 rounded-lg border border-amber-500/60 bg-emerald-900/50 text-emerald-200 text-xs font-bold">
@@ -559,13 +596,21 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
                 </button>
               </div>
             )}
-            <div className="flex flex-wrap gap-2 min-h-[5.5rem]">{mySeat.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => (<PlaymatCard key={c.uid} card={c} anthem={myAnthem} equipmentBonus={getEquipmentBonus(c, mySeat.battlefield)} battlefield={mySeat.battlefield} currentTurn={turnNumber} isAttacker={attackers.includes(c.uid)} isBlocker={allBlockedUids.includes(c.uid)} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} equipActive={equipSourceUid === c.uid} onEquip={activateEquip} onCounter={(d) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, counters: b.counters + d } : b)) }))} onMove={(dest) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.filter((b) => b.uid !== c.uid), [dest]: [...s[dest], c] }))} onTap={() => {
+            <div className="flex flex-wrap gap-2 min-h-[5.5rem]">{mySeat.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => (<PlaymatCard key={c.uid} card={c} anthem={myAnthem} equipmentBonus={getEquipmentBonus(c, mySeat.battlefield)} battlefield={mySeat.battlefield} currentTurn={turnNumber} isAttacker={Boolean(attackers[c.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[c.uid])?.name} isBlocker={allBlockedUids.includes(c.uid)} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} equipActive={equipSourceUid === c.uid} onEquip={activateEquip} onActivate={activateCardAbility} onCounter={(d) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, counters: b.counters + d } : b)) }))} onMove={(dest) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.filter((b) => b.uid !== c.uid), [dest]: [...s[dest], c] }))} onTap={() => {
               if (equipSourceUid && c.typeLine.toLowerCase().includes('creature')) {
                 updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === equipSourceUid ? { ...b, attachedToUid: c.uid } : b)) }));
                 setEquipSourceUid(null); addLog(`${mySeat.battlefield.find((b) => b.uid === equipSourceUid)?.name || 'Equipment'} attached to ${c.name}`); return;
               }
-              if (phase === 'Combat' && isMyTurn && canCreatureAttack(c, turnNumber, mySeat.battlefield).ok) setAttackers((p) => (p.includes(c.uid) ? p.filter((u) => u !== c.uid) : [...p, c.uid]));
-                          else if (phase === 'Combat' && !isMyTurn && selectedAtkUid && canBlockAttacker(c, seats[activeSeatIdx]?.battlefield.find((a) => a.uid === selectedAtkUid) || c)) setBlockers((p) => ({ ...p, [selectedAtkUid]: p[selectedAtkUid]?.includes(c.uid) ? p[selectedAtkUid].filter((u) => u !== c.uid) : [...(p[selectedAtkUid] || []), c.uid] }));
+              if (phase === 'Combat' && isMyTurn && canCreatureAttack(c, turnNumber, mySeat.battlefield).ok) {
+                if (attackers[c.uid]) {
+                  setAttackers((prev) => { const next = { ...prev }; delete next[c.uid]; return next; });
+                  setAttackerTargets((prev) => { const next = { ...prev }; delete next[c.uid]; return next; });
+                } else {
+                  setSelectedAtkUid(c.uid);
+                  setAttackers((prev) => ({ ...prev, [c.uid]: attackTargetId || seats.find((seat) => seat.id !== 'p1')?.id || '' }));
+                }
+              }
+              else if (phase === 'Combat' && !isMyTurn && selectedAtkUid && canBlockAttacker(c, seats[activeSeatIdx]?.battlefield.find((a) => a.uid === selectedAtkUid) || c)) setBlockers((p) => ({ ...p, [selectedAtkUid]: p[selectedAtkUid]?.includes(c.uid) ? p[selectedAtkUid].filter((u) => u !== c.uid) : [...(p[selectedAtkUid] || []), c.uid] }));
               else { const tapCheck = canCreatureTapAbility(c, turnNumber, mySeat.battlefield); if (!tapCheck.ok) { addLog(`Cannot activate ${c.name}: ${tapCheck.reason}`); return; } updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, tapped: !b.tapped } : b)) })); }
             }} />))}</div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-700/30"><div className="flex flex-wrap gap-1">{renderStackedLands(mySeat.battlefield.filter((c) => c.typeLine.toLowerCase().includes('land')), true)}</div><div className="flex items-center gap-1.5">{mySeat.commandZone.map((cmd) => (<div key={cmd.uid} onClick={() => playCardFromHand('p1', cmd, true)} title={`Cast Commander (Tax +${mySeat.commanderTax})`} className="relative cursor-pointer"><PlaymatCard card={cmd} anthem={myAnthem} compact onInspect={setHoveredCard} /><span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black shadow flex items-center gap-0.5"><Crown className="w-2.5 h-2.5" />+{mySeat.commanderTax}</span></div>))}</div></div>
@@ -600,6 +645,34 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
           </div>
         </div>
       )}
+      {commanderReplacement && (
+        <div className="fixed inset-0 z-[90] bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl leather-panel brass-riveted-frame p-5 space-y-3">
+            <h3 className="font-serif font-bold text-amber-200">Commander replacement</h3>
+            <p className="text-sm text-stone-200">{commanderReplacement.card.name} would go to your {commanderReplacement.destination}. Move it to the Command Zone instead?</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => {
+                const prompt = commanderReplacement;
+                updateSeat(prompt.seatId, (seat) => ({
+                  ...seat,
+                  battlefield: seat.battlefield.filter((card) => card.uid !== prompt.card.uid),
+                  commandZone: [...seat.commandZone, prompt.card],
+                }));
+                setCommanderReplacement(null);
+              }} className="py-2 rounded-lg bg-amber-600 text-stone-950 text-xs font-bold">Move to Command Zone</button>
+              <button onClick={() => {
+                const prompt = commanderReplacement;
+                updateSeat(prompt.seatId, (seat) => ({
+                  ...seat,
+                  battlefield: seat.battlefield.filter((card) => card.uid !== prompt.card.uid),
+                  [prompt.destination]: [...seat[prompt.destination], prompt.card],
+                }));
+                setCommanderReplacement(null);
+              }} className="py-2 rounded-lg border border-stone-700 text-stone-200 text-xs font-bold">Leave in {commanderReplacement.destination}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {pendingSpellTarget && (
         <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-3xl rounded-2xl leather-panel brass-riveted-frame p-5 space-y-4">
@@ -608,21 +681,15 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
               <p className="text-xs text-stone-400 mt-1">{pendingSpellTarget.card.oracleText}</p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[60vh] overflow-y-auto">
-              {seats.flatMap((seat) => seat.battlefield.map((card) => ({ seat, card }))).filter(({ card }) => {
-                const text = pendingSpellTarget.card.oracleText.toLowerCase();
-                if (text.includes('target creature')) return card.typeLine.toLowerCase().includes('creature');
-                if (text.includes('target artifact')) return card.typeLine.toLowerCase().includes('artifact');
-                if (text.includes('target enchantment')) return card.typeLine.toLowerCase().includes('enchantment');
-                if (text.includes('target permanent')) return true;
-                return true;
-              }).map(({ seat, card }) => (
-                <button key={`${seat.id}-${card.uid}`} onClick={() => { playCardFromHand(pendingSpellTarget.seatId, pendingSpellTarget.card, pendingSpellTarget.fromCommand, card.uid); setPendingSpellTarget(null); }} className="rounded-lg border border-amber-700/60 bg-stone-950 p-2 text-left hover:border-amber-300">
+              {getLegalTargets(toRulesState(), getTargetSpec(pendingSpellTarget.card.oracleText, pendingSpellTarget.seatId)!).map(({ player, card }) => (
+                <button key={`${player.id}-${card.uid}`} onClick={() => { playCardFromHand(pendingSpellTarget.seatId, pendingSpellTarget.card, pendingSpellTarget.fromCommand, card.uid); setPendingSpellTarget(null); }} className="rounded-lg border border-amber-700/60 bg-stone-950 p-2 text-left hover:border-amber-300">
                   <img src={card.imageNormal || MTG_CARD_BACK} alt={card.name} onError={fallbackCardImage} className="w-full h-32 object-cover rounded" />
                   <div className="mt-1 text-xs font-bold text-amber-200 truncate">{card.name}</div>
-                  <div className="text-[10px] text-stone-400">{seat.name}</div>
+                  <div className="text-[10px] text-stone-400">{player.name || player.id}</div>
                 </button>
               ))}
             </div>
+            {pendingSpellTarget.allowZero && <button onClick={() => { playCardFromHand(pendingSpellTarget.seatId, pendingSpellTarget.card, pendingSpellTarget.fromCommand, undefined, true); setPendingSpellTarget(null); }} className="w-full py-2 rounded-lg bg-amber-800/60 text-amber-100 text-xs font-bold">Choose 0 Targets / Done</button>}
             <button onClick={() => setPendingSpellTarget(null)} className="w-full py-2 rounded-lg border border-stone-700 text-stone-300 text-xs font-bold">Cancel</button>
           </div>
         </div>
