@@ -60,6 +60,7 @@ function mapColor(colors: string[] | undefined, typeLine: string): MtgColor {
 }
 export function parseScryfallCardToCache(card: any): ScryfallCacheEntry {
   const face = Array.isArray(card.card_faces) ? card.card_faces.at(0) : card;
+  const faceImages = face?.image_uris || card.image_uris;
   const eur = parseFloat(card.prices?.eur || '0') || 0;
   const eurFoil = parseFloat(card.prices?.eur_foil || card.prices?.eur || '0') || 0;
   const usd = parseFloat(card.prices?.usd || '0') || 0;
@@ -83,8 +84,11 @@ export function parseScryfallCardToCache(card: any): ScryfallCacheEntry {
     priceFoilEur: +eurFoil.toFixed(2),
     priceUsd: +usd.toFixed(2),
     priceFoilUsd: +usdFoil.toFixed(2),
-    imageNormal: face?.image_uris?.normal || card.image_uris?.normal || '',
+    imageNormal: faceImages?.normal || '',
+    imageLarge: faceImages?.large || faceImages?.normal || '',
     imageSmall: face?.image_uris?.small || card.image_uris?.small || '',
+    power: face?.power || card.power,
+    toughness: face?.toughness || card.toughness,
     oracleText: face?.oracle_text || card.oracle_text || '',
     isGameChanger: GAME_CHANGERS.has(card.name.toLowerCase()),
     updatedAt: Date.now(),

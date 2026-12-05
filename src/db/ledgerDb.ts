@@ -81,7 +81,10 @@ export interface ScryfallCacheEntry {
   priceUsd: number;
   priceFoilUsd: number;
   imageNormal: string;
+  imageLarge?: string;
   imageSmall: string;
+  power?: string;
+  toughness?: string;
   oracleText: string;
   isGameChanger: boolean;
   updatedAt: number;

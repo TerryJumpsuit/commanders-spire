@@ -23,7 +23,7 @@ const BASIC_LAND_CARDS = [
 ];
 
 export async function fetchPreconCards(precon: PreconOption): Promise<any[]> {
-  const apiBase = 'https://scryfall.com';
+  const apiBase = 'https://api.scryfall.com';
   let cmdCard: any = null;
   let spells: any[] = [];
   try {
@@ -33,8 +33,11 @@ export async function fetchPreconCards(precon: PreconOption): Promise<any[]> {
     if (res.ok) {
       const data = (await res.json()).data || [];
       spells = data
-        .map((c: any) => ({ ...c, image_uris: c.image_uris || c.card_faces?.[0]?.image_uris }))
-        .filter((c: any) => c.image_uris?.normal && c.name !== precon.commander)
+        .map((c: any) => {
+          const images = c.image_uris || c.card_faces?.[0]?.image_uris;
+          return { ...c, image_uris: images ? { normal: images.normal || images.large || '', large: images.large || images.normal || '' } : undefined };
+        })
+        .filter((c: any) => c.image_uris?.large && c.name !== precon.commander)
         .slice(0, 62);
     }
   } catch { /* fallback below */ }
@@ -43,14 +46,16 @@ export async function fetchPreconCards(precon: PreconOption): Promise<any[]> {
       const response = await fetch(`${apiBase}/cards/named?exact=${encodeURIComponent(land.name)}`);
       if (!response.ok) return land;
       const card = await response.json();
-      return { ...land, image_uris: { normal: card.image_uris?.normal || card.card_faces?.[0]?.image_uris?.normal || '' } };
+      const images = card.image_uris || card.card_faces?.[0]?.image_uris;
+      return { ...land, image_uris: { normal: images?.normal || '', large: images?.large || images?.normal || '' } };
     } catch {
       return land;
     }
   }));
+  const commanderImages = cmdCard ? (cmdCard.image_uris || cmdCard.card_faces?.[0]?.image_uris) : null;
   const commander = cmdCard
-    ? { ...cmdCard, image_uris: cmdCard.image_uris || cmdCard.card_faces?.[0]?.image_uris }
-    : { id: precon.id, name: precon.commander, mana_cost: '{3}{G}{W}', cmc: 5, type_line: 'Legendary Creature — Commander', oracle_text: 'Vigilance', power: '4', toughness: '4', image_uris: { normal: BASIC_LAND_CARDS[4].image_uris.normal } };
+    ? { ...cmdCard, image_uris: commanderImages ? { normal: commanderImages.normal || commanderImages.large || '', large: commanderImages.large || commanderImages.normal || '' } : undefined }
+    : { id: precon.id, name: precon.commander, mana_cost: '{3}{G}{W}', cmc: 5, type_line: 'Legendary Creature — Commander', oracle_text: 'Vigilance', power: '4', toughness: '4', image_uris: { normal: BASIC_LAND_CARDS[4].image_uris.normal, large: BASIC_LAND_CARDS[4].image_uris.normal } };
   const deckSpells = spells.length > 0 ? spells : Array.from({ length: 62 }, (_, i) => ({
     id: `${precon.id}-s-${i}`, name: `${precon.commander.split(',')[0]}'s Vanguard`, mana_cost: `{${(i % 4) + 1}}{G}`,
     cmc: (i % 4) + 2, type_line: 'Creature — Warrior', oracle_text: 'Trample', power: String((i % 4) + 2), toughness: String((i % 3) + 2),
