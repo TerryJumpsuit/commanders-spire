@@ -4,9 +4,25 @@ export interface TableCard {
   uid: string; name: string; manaCost: string; cmc: number; typeLine: string; oracleText: string;
   imageNormal: string; power: number; toughness: number; counters: number; tapped: boolean;
   summoningSick: boolean; isCommander: boolean; isToken?: boolean; isFoil?: boolean; ownerId: string;
+  attachedToUid?: string;
 }
 
-export interface StackItem { id: string; card: TableCard; controllerId: string; controllerName: string; }
+export function getCardCostPips(card: TableCard): string[] {
+  const pips = (card.manaCost.match(/\{[^}]+\}/g) || []).map((token) => token.replace(/[{}]/g, '').toUpperCase());
+  if (pips.length > 0) return pips;
+  if (card.cmc <= 0) return [];
+  const generic = card.cmc;
+  return generic > 0 ? Array.from({ length: generic }, () => 'C') : [];
+}
+
+export interface StackItem {
+  id: string;
+  card: TableCard;
+  controllerId: string;
+  controllerName: string;
+  targetUid?: string;
+  targetName?: string;
+}
 
 export function getKeywords(card: TableCard) {
   const hay = `${card.typeLine} ${card.oracleText}`.toLowerCase();
@@ -46,10 +62,12 @@ export function getCardManaOutput(card: TableCard): string[] {
   return res.length > 0 ? res : tl.includes('land') ? ['C'] : [];
 }
 
-export function canPayManaCost(manaCost: string, availableSources: string[][], extraTax = 0): { ok: boolean; reason?: string } {
+export function canPayManaCost(manaCost: string, availableSources: string[][], extraTax = 0, cmc = 0): { ok: boolean; reason?: string } {
   const tokens = (manaCost.match(/\{[^}]+\}/g) || []).map((t) => t.replace(/[{}]/g, '').toUpperCase());
   const coloredReqs = tokens.filter((t) => ['W', 'U', 'B', 'R', 'G'].includes(t));
-  const genericReq = tokens.filter((t) => /^\d+$/.test(t)).reduce((s, n) => s + Number(n), 0) + extraTax;
+  const genericReq = tokens.filter((t) => /^\d+$/.test(t)).reduce((s, n) => s + Number(n), 0) + extraTax
+    + tokens.filter((t) => t === 'C').length
+    + (tokens.length === 0 ? cmc : 0);
   if (availableSources.length < coloredReqs.length + genericReq) return { ok: false, reason: `Need ${coloredReqs.length + genericReq} mana (have ${availableSources.length})` };
   const used = new Set<number>();
   for (const col of coloredReqs) {
@@ -91,6 +109,49 @@ export function getAnthemBonus(battlefield: TableCard[]): { power: number; tough
   let power = 0, toughness = 0;
   battlefield.forEach((c) => { const m = c.oracleText.match(/other creatures you control get \+(\d+)\/\+(\d+)/i); if (m) { power += Number(m[1]); toughness += Number(m[2]); } });
   return { power, toughness };
+}
+
+export function getEquipmentBonus(card: TableCard, battlefield: TableCard[]): { power: number; toughness: number } {
+  let power = 0, toughness = 0;
+  battlefield
+    .filter((equipment) => equipment.attachedToUid === card.uid && equipment.typeLine.toLowerCase().includes('equipment'))
+    .forEach((equipment) => {
+      const m = equipment.oracleText.match(/(?:equipped creature gets )?\+(\d+)\/\+(\d+)/i);
+      if (m) {
+        power += Number(m[1]);
+        toughness += Number(m[2]);
+      }
+    });
+  return { power, toughness };
+}
+
+export type ResolvedSpellEffect =
+  | { type: 'destroy-creatures'; indestructible: true }
+  | { type: 'destroy-target'; targetUid: string }
+  | { type: 'exile-target'; targetUid: string }
+  | { type: 'draw'; count: number }
+  | { type: 'gain-life'; count: number }
+  | { type: 'create-token'; name: string; power: number; toughness: number; count: number }
+  | { type: 'none' };
+
+export function detectSpellEffect(card: TableCard, targetUid?: string): ResolvedSpellEffect {
+  const text = card.oracleText.toLowerCase();
+  if (/destroy all creatures/.test(text)) return { type: 'destroy-creatures', indestructible: true };
+  if (/destroy target/.test(text) && targetUid) return { type: 'destroy-target', targetUid };
+  if (/exile target/.test(text) && targetUid) return { type: 'exile-target', targetUid };
+  if (/draw (a card|\d+ cards)/.test(text)) {
+    const match = text.match(/draw (a card|(\d+) cards)/);
+    return { type: 'draw', count: match?.[1] === 'a card' ? 1 : Number(match?.[2] || 1) };
+  }
+  const lifeMatch = text.match(/gain (\d+) life/);
+  if (lifeMatch) return { type: 'gain-life', count: Number(lifeMatch[1]) };
+  const tokenMatch = text.match(/create (a|two|\d+) (?:\d+\/\d+ )?([a-z][a-z -]*?) creature token/);
+  if (tokenMatch) {
+    const ptMatch = text.match(/(\d+)\/(\d+)/);
+    const count = tokenMatch[1] === 'a' ? 1 : tokenMatch[1] === 'two' ? 2 : Number(tokenMatch[1]);
+    return { type: 'create-token', name: `${tokenMatch[2].trim().replace(/(^|\s)\S/g, (s) => s.toUpperCase())} Token`, power: Number(ptMatch?.[1] || 1), toughness: Number(ptMatch?.[2] || 1), count };
+  }
+  return { type: 'none' };
 }
 
 export function detectEtbEffects(card: TableCard): { draw: number; gainLife: number; tokenName?: string; tokenPT?: [number, number] } {

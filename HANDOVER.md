@@ -1,36 +1,64 @@
-# Commander's Keep — Project Handover (`HANDOVER.md`)
+# Commander's Ledger — Project Handover (`HANDOVER.md`)
 
-## 1. Live Deployment & Stack
-- **Live URL:** `https://vercel.app` (auto-deploys on `git push` to `main`)
-- **Frontend:** React + TypeScript + Vite + Tailwind CSS + Lucide Icons
-- **Local DB:** Dexie (`src/db/ledgerDb.ts`) with `ScryfallCacheEntry` (`manaCost`, `cmc`, `typeLine`, `colorIdentity`, `producedMana`, `imageNormal`, `imageSmall`, `oracleText`)
-- **Backend / Auth:** Supabase
-- **Git in VS Code PowerShell:** Always prepend `$env:Path += ";C:\Program Files\Git\cmd"` before `git add .`, `git commit -m "..."`, `git push`.
+**Last Updated:** December 5, 2026  
+**Repository / Workspace:** `C:\Users\Thomas\commanders-ledger`  
+**Stack:** React + TypeScript + Vite + Tailwind CSS + Lucide Icons + Dexie/IndexedDB (`ledgerDb`)
 
-## 2. What Was Completed Recently
-1. **Multiverse Dispatch (Live News & Video Feed):** Fixed CORS/proxy issues by calling `https://scryfall.com` and `https://scryfall.com` directly; live sets, card previews, and YouTube feed are working in production. *(Cleanup note: unused `api/scryfall-proxy.ts` can be deleted).*
-2. **New Visual Tabletop Simulator (`src/components/TabletopBattlements.tsx`):** Replaced the old text-based `BattlementsArenaView` import in `src/App.tsx`.
-3. **Rules & Keyword Engine (`src/sim/mtgRulesEngine.ts`):**
-   - Strict timing & mana validation (`canPlayCard`: lands Main Phase only 1/turn on empty stack; sorcery-speed vs. instant/flash; open mana check).
-   - 14 core MTG keywords (`Haste`, `Flying`, `Reach`, `Vigilance`, `Lifelink`, `Deathtouch`, `Trample`, `First Strike`, `Double Strike`, `Menace`, `Defender`, `Hexproof`, `Indestructible`, `Flash`) + Summoning Sickness enforcement (`canCreatureAttack`, `canCreatureTapAbility`).
-   - Combat resolution (`canBlockAttacker`, `resolveCombatMath`), Anthem buffs (`getAnthemBonus`), ETB trigger/token detection (`detectEtbEffects`), Fair multiplayer threat targeting (`pickFairestAttackTarget`), Opening hand evaluator (`evaluateOpeningHand`), and Keyword reminder definitions (`KEYWORD_DEFINITIONS`).
-4. **Official Commander Precons (`src/sim/preconDecks.ts`):** Live Scryfall fetcher (`fetchPreconCards`) for 6 official Commander precons (`Veloci-Ramp-Tor`, `Explorers of the Deep`, `Eldrazi Unbound`, `Squirreled Away`, `Necron Dynasties`, `Blood Rites`) with error fallback.
-5. **Commander Intro Splash & Opening Hand Mulligan Overlay (`src/components/OpeningHandOverlay.tsx`):**
-   - 2.1s Commander intro splash across each seat's quadrant.
-   - Randomized turn order (`"[Seat] GOES FIRST"`), arced opening hand, hand quality analyzer, Commander free first mulligan + London mulligan tucking, hover zoom with side keyword callout boxes, and `KEEP HAND`.
-6. **Keep Brass, Leather & Carved Oak War-Table (`src/components/TabletopBattlements.tsx`):**
-   - Left `STACK` column, 3-player or 4-player pod grid, active-turn glowing brass border, stacked identical lands (individually clickable to tap/untap), fanned hand at bottom, right `Chronicle Log` + 4-slot `Keep Vault` (`LIB`, `GY`, `CMD`, `EXL`) + dynamic gold `PASS` button + opt-in `>>` Auto-Pass toggle (OFF by default) + `ACTIONS (N)` and `MORE` menus.
+---
 
-## 3. Immediate Next Tasks & Known Polish Items
-1. **Verify Latest `TabletopBattlements.tsx` Fixes & Push Live:**
-   - Ensure the recent fixes in `TabletopBattlements.tsx` are saved and pushed (`git push`):
-     - Land-only auto-tapping (never tapping artifacts/mana rocks automatically).
-     - Auto-resolving AI stack spells onto AI playmats (`if (stack.length > 0) { resolveTopOfStack(); return; }`).
-     - Opponent zone badges (`🃏 Hand`, `📚 Lib`, `🪦 GY`, `HP`).
-2. **Interactive Blocker Assignment & Combat Trades:** Let the human player click their untapped legal blockers (`Flying`/`Reach`/`Menace` enforced) when attacked by AI before `resolveCombatMath` runs.
-3. **21 Commander Damage Tracking:** Track per-commander combat damage dealt to each seat and display a badge on player HUDs.
-4. **Opt-In Community Decks (Supabase):** Add a share toggle in `DeckActionsMenu.tsx` so public user decks can be selected alongside official precons in the lobby.
+## 1. Current Project Status & Recent Milestones
 
-## 4. Coding Workflow Preferences
-- Keep all code copy boxes strictly **under 25–30 lines** so nothing spills or truncates in the chat UI.
-- Provide exact **Find this → Replace with this** edits rather than asking for full multi-part file dumps.
+### ✅ Completed in Latest Session
+- **Full Implementation of `src/components/TabletopBattlements.tsx` (`BattlementsArenaView`):**
+  - Replaced placeholder/partial simulator code with a full **3-Player & 4-Player Commander Tabletop Simulator** (`Training (AI)` and `War-Table (PVP)` modes).
+  - Integrated custom deck loading from `allInventory` + `cacheMap` (`ScryfallCacheEntry`), with automatic fallback to official precon decks (`OFFICIAL_PRECONS`) if a selected deck is empty.
+  - Wired up **`OpeningHandOverlay.tsx`** with London Mulligan support (`takeLondonMulligan`, `bottomCardFromHand`, `mulliganBottomsLeft`) and dice-roll turn order determination.
+  - Connected **`src/sim/mtgRulesEngine.ts`** for full rules enforcement:
+    - Turn phase progression (`Untap` → `Upkeep` → `Draw` → `Main 1` → `Combat` → `Main 2` → `End`) and priority passing.
+    - LIFO Spell Stack resolution (`resolveTopOfStack`), instant-speed responses during AI priority windows, and ETB effect detection (`draw`, `gainLife`, `tokenName` / `tokenPT`).
+    - Colored mana pip validation (`canPayManaCost`), automatic land tapping, Commander tax tracking (`+2` per cast), and summoning sickness (`ZZZ`) enforcement.
+    - Combat phase attacker/blocker assignment, keyword math (`haste`, `vigilance`, etc.), anthem bonuses, combat animations (`lunge` / `recoil`), floating damage popups, and Commander damage tracking (`X/21`).
+    - Automated AI opponent turn loop (`useEffect`) and player `Auto-Pass when tapped out` toggle.
+  - Built full tabletop UI (`keep-oak-table`, `leather-panel`, `brass-riveted-frame`, `cobalt-velvet-well`, `foil-auto-sweep` CSS classes):
+    - Stacked identical lands, +1/+1 counter controls, Graveyard/Exile zone viewers, Scry 2 modal, Action & Table menus (Draw, Create 1/1 Token, Scry 2, Mill 1, Untap All, Shuffle, Leave Table), and live Chronicle log.
+  - **Build Status:** Zero TypeScript compilation errors (`npm run build` / IDE typecheck clean).
+
+---
+
+## 2. Key Architecture & File Map
+
+- `src/db/ledgerDb.ts` — Dexie/IndexedDB types and storage (`DeckRecord`, `InventoryCard`, `ScryfallCacheEntry`).
+- `src/sim/preconDecks.ts` — `OFFICIAL_PRECONS` list and `fetchPreconCards()` Scryfall fetcher for AI/fallback decks.
+- `src/sim/mtgRulesEngine.ts` — Core MTG rules engine (`TurnPhase`, `TableCard`, `StackItem`, `canPlayCard`, `canPayManaCost`, `getCardManaOutput`, `entersTapped`, `getAnthemBonus`, `detectEtbEffects`, `pickFairestAttackTarget`, `canCreatureAttack`, `canCreatureTapAbility`, `canBlockAttacker`, `getKeywords`, `resolveCombatMath`, `hasAnyLegalPlay`).
+- `src/components/OpeningHandOverlay.tsx` — Pre-game pod overview, opening 7-card hand preview, and London Mulligan UI.
+- `src/components/TabletopBattlements.tsx` — Main Commander tabletop arena (`BattlementsArenaView`).
+
+---
+
+## 3. Environment & Workflow Notes
+
+- **Code Delivery Preference:** When providing large file updates or multi-part code edits, split them into **manageable chunks (~35 lines per block)** so they can be pasted cleanly without truncation or syntax corruption.
+- **Note on Array Literals in Markdown:** Avoid bare `[1, 1]` or `[0, 0]` tokens in prose/code blocks if the chat renderer parses bracketed numbers as citation links; type-cast or space them clearly when needed (e.g., `[1, 1] as [number, number]`).
+- **Local Dev Server (`vite:command-lock`):** If `npm run dev` throws `vite:command-lock`, another Vite/Node process is already running on port `5173`. Clear it in PowerShell with:
+  ```powershell
+  npx kill-port 5173
+  npm run dev
+  ```
+- **Git on Windows PowerShell:** `git` is installed on the machine but not permanently in the default User `PATH`. To use Git in a fresh PowerShell session, run:
+  ```powershell
+  \(gitExe = Get-ChildItem "C:\Program Files", "C:\Program Files (x86)", "\)env:LOCALAPPDATA" -Filter "git.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty DirectoryName
+  env:Path += ";gitExe"
+  ```
+
+---
+
+## 4. Recommended Next Steps for Next Session
+
+1. **Live Playtesting & Edge-Case Polish in `TabletopBattlements.tsx`:**
+   - Test multi-turn games in both 3-player and 4-player pods (`AI` and `PVP` modes).
+   - Verify actual card `power`/`toughness` parsing from `cacheMap` for user deck creatures (currently defaults to `2/2` if `cacheMap` lacks explicit P/T fields—check `ScryfallCacheEntry` schema in `ledgerDb.ts`).
+   - Expand `mtgRulesEngine.ts` / `TabletopBattlements.tsx` for additional Commander interactions (e.g., commander death/exile replacement prompt back to Command Zone, targeted removal/board wipes, or mana rock tapping).
+2. **Multiplayer / Online Sync or Patron Features:**
+   - Wire `isPatron` and `onOpenAccount` props in `BattlementsArenaView` (currently accepted in `BattlementsProps` and ready for Patron-gated cosmetics, playmats, or online room codes).
+3. **Commit & Push Handover:**
+   - Ensure `HANDOVER.md` and the latest `TabletopBattlements.tsx` changes are committed and pushed to `main`.

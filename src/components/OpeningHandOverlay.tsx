@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Shuffle, Sparkles } from 'lucide-react';
 import { type TableCard, evaluateOpeningHand, getCardKeywordReminders } from '../sim/mtgRulesEngine';
 
+const CARD_BACK = 'https://cards.scryfall.io/normal/back/0/0/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
+
 interface OpeningHandOverlayProps {
   seats: Array<{ id: string; name: string; commanderName: string; commanderImage: string }>;
   isReady?: boolean; firstSeatName: string; hand: TableCard[]; mulliganCount: number; bottomsLeft: number;
@@ -21,8 +23,8 @@ export const OpeningHandOverlay: React.FC<OpeningHandOverlayProps> = ({
         <div className="text-xs uppercase tracking-[0.25em] text-amber-300 font-bold mb-2">Commanders Enter The Keep • Shuffling Libraries</div>
         <div className="w-72 h-1.5 rounded-full bg-stone-900 border border-amber-600/50 overflow-hidden mb-5"><div className="h-full bg-gradient-to-r from-amber-600 via-amber-300 to-amber-500 animate-pulse w-full" /></div>
         <div className="grid grid-cols-2 gap-3.5 max-w-5xl w-full">
-          {seats.slice(1).map((s, idx) => (<div key={s.id} style={{ animationDelay: `${idx * 220}ms` }} className="animate-commander-slam relative h-44 rounded-2xl overflow-hidden brass-riveted-frame"><img src={s.commanderImage} alt={s.commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-3"><span className="text-[10px] uppercase text-amber-300 font-bold">{s.name}</span><span className="text-sm font-serif font-bold text-white">{s.commanderName}</span></div></div>))}
-          {seats[0] && (<div style={{ animationDelay: `${seats.slice(1).length * 220}ms` }} className={`animate-commander-slam ${seats.length === 3 ? 'col-span-2' : ''} relative h-48 rounded-2xl overflow-hidden border-2 border-emerald-400/80 shadow-2xl`}><img src={seats[0].commanderImage} alt={seats[0].commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-4"><span className="text-[10px] uppercase text-emerald-300 font-bold">Your Commander • {seats[0].name}</span><span className="text-lg font-serif font-bold text-white">{seats[0].commanderName}</span></div></div>)}
+          {seats.slice(1).map((s, idx) => (<div key={s.id} style={{ animationDelay: `${idx * 220}ms` }} className="animate-commander-slam relative h-44 rounded-2xl overflow-hidden brass-riveted-frame"><img src={s.commanderImage || CARD_BACK} alt={s.commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-3"><span className="text-[10px] uppercase text-amber-300 font-bold">{s.name}</span><span className="text-sm font-serif font-bold text-white">{s.commanderName}</span></div></div>))}
+          {seats[0] && (<div style={{ animationDelay: `${seats.slice(1).length * 220}ms` }} className={`animate-commander-slam ${seats.length === 3 ? 'col-span-2' : ''} relative h-48 rounded-2xl overflow-hidden border-2 border-emerald-400/80 shadow-2xl`}><img src={seats[0].commanderImage || CARD_BACK} alt={seats[0].commanderName} className="w-full h-full object-cover object-top" /><div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-transparent flex flex-col justify-end p-4"><span className="text-[10px] uppercase text-emerald-300 font-bold">Your Commander • {seats[0].name}</span><span className="text-lg font-serif font-bold text-white">{seats[0].commanderName}</span></div></div>)}
         </div>
       </div>
     );
@@ -41,7 +43,7 @@ export const OpeningHandOverlay: React.FC<OpeningHandOverlayProps> = ({
         <div className="flex items-center justify-center gap-1.5 py-4 min-h-[18rem]">
           {hand.map((c, idx) => {
             const mid = (hand.length - 1) / 2;
-            return (<div key={c.uid} onMouseEnter={() => setHovered(c)} onMouseLeave={() => setHovered(null)} onClick={() => bottomsLeft > 0 && onBottomCard(c)} style={{ transform: `rotate(${(idx - mid) * 2.5}deg) translateY(${Math.abs(idx - mid) * 4}px)` }} className={`relative w-40 h-56 rounded-xl overflow-hidden border-2 bg-stone-950 shadow-xl transition-all duration-150 hover:scale-125 hover:!rotate-0 hover:!-translate-y-6 hover:z-30 cursor-pointer ${bottomsLeft > 0 ? 'border-amber-400 ring-2 ring-amber-400/60' : 'border-amber-700/60 hover:border-amber-300'}`}><img src={c.imageNormal} alt={c.name} className="w-full h-full object-contain" />{(c as TableCard & { isFoil?: boolean }).isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}</div>);
+            return (<div key={c.uid} onMouseEnter={() => setHovered(c)} onMouseLeave={() => setHovered(null)} onClick={() => bottomsLeft > 0 && onBottomCard(c)} style={{ transform: `rotate(${(idx - mid) * 2.5}deg) translateY(${Math.abs(idx - mid) * 4}px)` }} className={`relative w-40 h-56 rounded-xl overflow-hidden border-2 bg-stone-950 shadow-xl transition-all duration-150 hover:scale-125 hover:!rotate-0 hover:!-translate-y-6 hover:z-30 cursor-pointer ${bottomsLeft > 0 ? 'border-amber-400 ring-2 ring-amber-400/60' : 'border-amber-700/60 hover:border-amber-300'}`}><img src={c.imageNormal || CARD_BACK} alt={c.name} className="w-full h-full object-contain" />{(c as TableCard & { isFoil?: boolean }).isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}</div>);
           })}
         </div>
         <div className="text-center text-xs text-stone-300 space-y-1">
