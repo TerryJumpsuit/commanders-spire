@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Swords, Crown, Users, Bot, Shuffle } from 'lucide-react';
 import type { DeckRecord, InventoryCard, ScryfallCacheEntry } from '../db/ledgerDb';
 import { OFFICIAL_PRECONS, fetchPreconCards, type PreconOption } from '../sim/preconDecks';
 import { OpeningHandOverlay } from './OpeningHandOverlay';
 import {
-  type TurnPhase, type TableCard, type StackItem, canPlayCard, canPayManaCost, getCardManaOutput,
+  type TurnPhase, type TableCard, type StackItem, canPlayCard, canPayManaCost, getCardManaOutput, getCardManaUnits,
   entersTapped, getAnthemBonus, pickFairestAttackTarget, canCreatureAttack,
   canCreatureTapAbility, canBlockAttacker, getKeywords, resolveCombatMath, hasAnyLegalPlay,
   getEquipmentBonus, getEffectiveStats, tapManaForCost, getTargetSpec, getLegalTargets,
@@ -16,6 +16,8 @@ interface BattlementsProps {
 }
 
 const MTG_CARD_BACK = ['https:/', 'cards.scryfall.io/normal/back/0/0/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg'].join('/');
+const COMMON_CREATURE_TYPES = ['Angel', 'Beast', 'Bird', 'Demon', 'Dinosaur', 'Dragon', 'Druid', 'Elf', 'Goblin', 'Human', 'Knight', 'Merfolk', 'Pirate', 'Rogue', 'Shaman', 'Soldier', 'Spirit', 'Vampire', 'Warrior', 'Wizard', 'Zombie'];
+const MANA_COLORS = ['W', 'U', 'B', 'R', 'G'];
 const fallbackCardImage = (event: React.SyntheticEvent<HTMLImageElement>) => {
   event.currentTarget.onerror = null;
   event.currentTarget.src = MTG_CARD_BACK;
@@ -27,21 +29,25 @@ const PlaymatCard: React.FC<{
   onCounter?: (delta: number) => void; onMove?: (dest: 'graveyard' | 'exile') => void;
   onInspect?: (card: TableCard | null) => void; onEquip?: (card: TableCard) => void; onActivate?: (card: TableCard) => void; equipActive?: boolean;
   equipmentBonus?: { power: number; toughness: number }; battlefield?: TableCard[]; currentTurn?: number;
-  attackerTarget?: string;
-}> = ({ card, isAttacker, isBlocker, combatAnim, compact, onTap, onCounter, onMove, onInspect, onEquip, onActivate, equipActive, battlefield = [], currentTurn, attackerTarget }) => {
+  attackerTarget?: string; blockerTarget?: string; blockedBy?: string; selectedBlocker?: boolean; combatText?: string;
+}> = ({ card, isAttacker, isBlocker, combatAnim, compact, onTap, onCounter, onMove, onInspect, onEquip, onActivate, equipActive, battlefield = [], currentTurn, attackerTarget, blockerTarget, blockedBy, selectedBlocker, combatText }) => {
   const isCreature = card.typeLine.toLowerCase().includes('creature');
   const effectiveStats = getEffectiveStats(card, battlefield);
   const effP = isCreature ? effectiveStats.power : card.power;
   const effT = isCreature ? effectiveStats.toughness : card.toughness;
   const sick = isCreature && (card.summoningSick || (currentTurn !== undefined && card.enteredTurn === currentTurn)) && !getKeywords(card, battlefield).haste;
   return (
-    <div onClick={onTap} onMouseEnter={() => onInspect?.(card)} onMouseLeave={() => onInspect?.(null)} className={`relative group ${compact ? 'w-24 h-16' : 'w-32 h-20'} rounded-lg overflow-hidden brass-riveted-frame transition-all duration-200 cursor-pointer select-none bg-stone-950 ${equipActive ? 'ring-2 ring-violet-400' : ''} ${card.tapped ? 'rotate-12 opacity-80 translate-y-0.5' : ''} ${isAttacker ? 'ring-2 ring-red-500 border-red-400 -translate-y-1.5' : isBlocker ? 'ring-2 ring-emerald-400 border-emerald-300' : sick ? 'border-sky-400/70' : ''} ${combatAnim === 'lunge' ? 'animate-combat-lunge' : combatAnim === 'recoil' ? 'animate-combat-recoil' : ''}`}>
+    <div onClick={onTap} onMouseEnter={() => onInspect?.(card)} onMouseLeave={() => onInspect?.(null)} className={`relative group ${compact ? 'w-24 h-16' : 'w-32 h-20'} rounded-lg overflow-hidden brass-riveted-frame transition-all duration-200 cursor-pointer select-none bg-stone-950 ${equipActive ? 'ring-2 ring-violet-400' : ''} ${selectedBlocker ? 'ring-2 ring-sky-400 border-sky-300' : ''} ${card.tapped ? 'rotate-12 opacity-80 translate-y-0.5' : ''} ${isAttacker ? 'ring-2 ring-red-500 border-red-400 -translate-y-1.5' : isBlocker ? 'ring-2 ring-emerald-400 border-emerald-300' : sick ? 'border-sky-400/70' : ''} ${combatAnim === 'lunge' ? 'animate-combat-lunge' : combatAnim === 'recoil' ? 'animate-combat-recoil' : ''}`}>
       <img src={card.imageNormal || MTG_CARD_BACK} alt={card.name} onError={fallbackCardImage} className="w-full h-full object-cover object-[50%_24%]" />
       <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-transparent to-stone-950/35" />
       {card.isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}
       <div className="absolute bottom-0.5 left-1 right-8 text-[9px] font-bold text-amber-100 truncate drop-shadow">{card.name}</div>
       {sick && <span className="absolute top-0.5 right-0.5 px-1 text-[8px] font-bold rounded bg-sky-950/90 text-sky-300 border border-sky-400/50">ZZZ</span>}
       {isAttacker && attackerTarget && <span className="absolute top-0.5 left-0.5 px-1 text-[8px] font-bold rounded bg-red-950/95 text-red-200 border border-red-400/70">⚔ {attackerTarget}</span>}
+      {blockerTarget && <span className="absolute top-0.5 left-0.5 px-1 text-[8px] font-bold rounded bg-sky-950/95 text-sky-200 border border-sky-400/70 truncate max-w-full">🛡 Blocking {blockerTarget}</span>}
+      {blockedBy && <span className="absolute top-0.5 left-0.5 px-1 text-[8px] font-bold rounded bg-emerald-950/95 text-emerald-200 border border-emerald-400/70 truncate max-w-full">Blocked by {blockedBy}</span>}
+      {selectedBlocker && <span className="absolute bottom-4 left-0.5 px-1 text-[8px] font-bold rounded bg-sky-950/95 text-sky-200 border border-sky-400/70">Selected Blocker</span>}
+      {combatText && <span className="absolute inset-0 flex items-center justify-center bg-red-950/45 text-red-100 text-xs font-black animate-float-up pointer-events-none">{combatText}</span>}
       {card.counters !== 0 && <span className="absolute top-0.5 left-0.5 px-1 text-[9px] font-bold rounded bg-amber-950/95 text-amber-300 border border-amber-500/60">{card.counters > 0 ? `+${card.counters}/+${card.counters}` : `${card.counters}/${card.counters}`}</span>}
       {isCreature && <span className="absolute bottom-0.5 right-0.5 px-1.5 text-[10px] font-black rounded brass-plaque-badge text-amber-200">{effP}|{effT}</span>}
       {onCounter && onMove && (
@@ -61,6 +67,7 @@ const PlaymatCard: React.FC<{
 interface SeatState {
   id: string; name: string; isHuman: boolean; precon?: PreconOption; life: number; commanderTax: number; landPlayed: boolean;
   library: TableCard[]; hand: TableCard[]; battlefield: TableCard[]; graveyard: TableCard[]; exile: TableCard[]; commandZone: TableCard[];
+  manaPool: Record<string, number>;
   commanderDamageBySource?: Record<string, number>; hasLost?: boolean;
 }
 
@@ -79,8 +86,10 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const [attackers, setAttackers] = useState<Record<string, string>>({});
   const [blockers, setBlockers] = useState<Record<string, string[]>>({});
   const [selectedAtkUid, setSelectedAtkUid] = useState<string | null>(null);
+  const [selectedBlockerUid, setSelectedBlockerUid] = useState<string | null>(null);
   const [attackTargetId, setAttackTargetId] = useState<string>('');
   const [combatAnims, setCombatAnims] = useState<Record<string, 'lunge' | 'recoil'>>({});
+  const [combatText, setCombatText] = useState<Record<string, string>>({});
   const [dmgPopups, setDmgPopups] = useState<Record<string, number>>({});
   const [cmdDamage, setCmdDamage] = useState<Record<string, number>>({});
   const [scryCards, setScryCards] = useState<TableCard[]>([]);
@@ -94,6 +103,8 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const [draggedCard, setDraggedCard] = useState<TableCard | null>(null);
   const [autoPassEnabled, setAutoPassEnabled] = useState(false);
   const [menuOpen, setMenuOpen] = useState<'actions' | 'more' | null>(null);
+  const [combatAnimationsEnabled, setCombatAnimationsEnabled] = useState(true);
+  const [chronicleExpanded, setChronicleExpanded] = useState(false);
   const [hoveredCard, setHoveredCard] = useState<TableCard | null>(null);
   const [equipSourceUid, setEquipSourceUid] = useState<string | null>(null);
   const [pendingSpellTarget, setPendingSpellTarget] = useState<{ seatId: string; card: TableCard; fromCommand: boolean; allowZero: boolean } | null>(null);
@@ -102,6 +113,17 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const [declareBlockersStep, setDeclareBlockersStep] = useState(false);
   const [commanderDamageBySource, setCommanderDamageBySource] = useState<Record<string, Record<string, number>>>({});
   const [commanderReplacement, setCommanderReplacement] = useState<{ seatId: string; card: TableCard; destination: 'graveyard' | 'exile' } | null>(null);
+  const [pendingAsEnters, setPendingAsEnters] = useState<{ seatId: string; card: TableCard; choice: 'creatureType' | 'color' } | null>(null);
+  const [asEntersValue, setAsEntersValue] = useState('');
+  const [customCreatureType, setCustomCreatureType] = useState('');
+  const [pendingManaChoice, setPendingManaChoice] = useState<{ seatId: string; sourceUid: string; colors: string[]; amount: number } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const combatResolutionRef = useRef(false);
+  const blockersRef = useRef(blockers);
+  const setBlockerAssignments = (next: Record<string, string[]>) => {
+    blockersRef.current = next;
+    setBlockers(next);
+  };
 
   const addLog = (text: string, img?: string, isPhase = false) => setGameLog((p) => [{ id: `${Date.now()}-${Math.random()}`, text, img, isPhase }, ...p.slice(0, 69)]);
   const shuffle = (arr: TableCard[]) => {
@@ -109,9 +131,49 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   };
-  const getManaSources = (seat?: SeatState) => (seat?.battlefield || []).filter((c) => !c.tapped && (c.typeLine.toLowerCase().includes('land') || /add \{/i.test(c.oracleText))).map((c) => getCardManaOutput(c));
-  const getUntappedManaCards = (seat?: SeatState) => (seat?.battlefield || []).filter((c) => !c.tapped && (c.typeLine.toLowerCase().includes('land') || /add \{/i.test(c.oracleText)));
+  const isManaSource = (card: TableCard) => /\bland\b/i.test(card.typeLine) || /\badd\s*(?:\{|(?:one|a|two|three)\s+mana)/i.test(card.oracleText);
+  const getManaSources = (seat?: SeatState) => [
+    ...(seat?.battlefield || []).filter((card) => !card.tapped && isManaSource(card)).flatMap(getCardManaUnits),
+    ...Object.entries(seat?.manaPool || {}).flatMap(([color, count]) => Array.from({ length: count }, () => [color])),
+  ];
+  const getUntappedManaCards = (seat?: SeatState) => (seat?.battlefield || []).filter((card) => !card.tapped && isManaSource(card));
   const openMana = (seat?: SeatState) => getManaSources(seat).length;
+  const assignBlocker = (attackerUid: string, blockerUid: string) => {
+    const previous = blockersRef.current;
+    const assignedToAttacker = previous[attackerUid] || [];
+    if (assignedToAttacker.includes(blockerUid)) {
+      setBlockerAssignments({ ...previous, [attackerUid]: assignedToAttacker.filter((uid) => uid !== blockerUid) });
+      return;
+    }
+    const next = Object.fromEntries(Object.entries(previous).map(([uid, assigned]) => [uid, assigned.filter((candidate) => candidate !== blockerUid)]));
+    next[attackerUid] = [...(next[attackerUid] || []), blockerUid];
+    setBlockerAssignments(next);
+  };
+  const manaPoolCards = (seat?: SeatState): TableCard[] => Object.entries(seat?.manaPool || {}).flatMap(([color, count]) =>
+    Array.from({ length: count }, (_, index) => ({
+      uid: `pool:${color}:${index}`, name: `${color} mana`, manaCost: '', cmc: 0, typeLine: 'Mana', oracleText: `{T}: Add {${color}}`,
+      imageNormal: MTG_CARD_BACK, power: 0, toughness: 0, counters: 0, tapped: false, summoningSick: false, isCommander: false, ownerId: seat?.id || 'p1',
+    })),
+  );
+  const getPaidSources = (seat: SeatState, manaCost: string, extraTax = 0, cmc = 0) =>
+    tapManaForCost([...getUntappedManaCards(seat), ...manaPoolCards(seat)], manaCost, extraTax, cmc);
+  const payManaSources = (seatId: string, paidSources: TableCard[]) => updateSeat(seatId, (seat) => ({
+    ...seat,
+    battlefield: seat.battlefield.map((card) => paidSources.some((source) => source.uid === card.uid) ? { ...card, tapped: true } : card),
+    manaPool: paidSources.filter((source) => source.uid.startsWith('pool:')).reduce((pool, source) => {
+      const color = source.uid.split(':')[1];
+      pool[color] = Math.max(0, (pool[color] || 0) - 1);
+      return pool;
+    }, { ...seat.manaPool }),
+  }));
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!toolbarRef.current?.contains(event.target as Node)) setMenuOpen(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [menuOpen]);
   const startMatch = async () => {
     setLoadingMatch(true); setStarted(true); setOpeningOverlay(true);
     const activeDeck = decks.find((d) => d.name === selectedDeckName) || decks[0];
@@ -132,30 +194,62 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     }
     if (myCards.length === 0) {
       const fb = await fetchPreconCards(OFFICIAL_PRECONS[3]);
-      fb.forEach((c: any, i: number) => myCards.push({ uid: `me-fb-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || c.card_faces?.[0]?.type_line || 'Spell', oracleText: c.oracle_text || c.card_faces?.[0]?.oracle_text || '', imageNormal: c.image_uris?.large || c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.large || c.card_faces?.[0]?.image_uris?.normal || MTG_CARD_BACK, power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, enteredTurn: undefined, isCommander: i === 0, ownerId: 'p1', isFoil: i % 5 === 0 }));
+      fb.forEach((c: any, i: number) => myCards.push({ uid: `me-fb-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || c.card_faces?.[0]?.type_line || 'Spell', oracleText: c.oracle_text || c.card_faces?.[0]?.oracle_text || '', imageNormal: c.image_uris?.large || c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.large || c.card_faces?.[0]?.image_uris?.normal || MTG_CARD_BACK, power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, enteredTurn: undefined, isCommander: i === 0, ownerId: 'p1', colors: c.colors || [], isFoil: i % 5 === 0 }));
     }
     const myCmd = myCards.filter((c) => c.isCommander);
     const myLib = shuffle(myCards.filter((c) => !c.isCommander));
-    const newSeats: SeatState[] = [{ id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false, library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd, commanderDamageBySource: {} }];
+    const newSeats: SeatState[] = [{ id: 'p1', name: activeDeck?.name || 'You', isHuman: true, life: 40, commanderTax: 0, landPlayed: false, library: myLib.slice(7), hand: myLib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: myCmd, commanderDamageBySource: {}, manaPool: {} }];
     setSeats([...newSeats]);
     for (let idx = 0; idx < podSize - 1; idx++) {
       await new Promise((r) => setTimeout(r, 120));
       const precon = OFFICIAL_PRECONS.find((p) => p.id === aiOpponents[idx]) || OFFICIAL_PRECONS[idx];
       const raw = await fetchPreconCards(precon);
-      const cards: TableCard[] = raw.map((c: any, i: number) => ({ uid: `ai-${idx}-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || c.card_faces?.[0]?.type_line || 'Spell', oracleText: c.oracle_text || c.card_faces?.[0]?.oracle_text || '', imageNormal: c.image_uris?.large || c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.large || c.card_faces?.[0]?.image_uris?.normal || MTG_CARD_BACK, power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, enteredTurn: undefined, isCommander: i === 0, ownerId: `ai-${idx}` }));
+      const cards: TableCard[] = raw.map((c: any, i: number) => ({ uid: `ai-${idx}-${i}-${c.id}`, name: c.name, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '', cmc: c.cmc ?? 2, typeLine: c.type_line || c.card_faces?.[0]?.type_line || 'Spell', oracleText: c.oracle_text || c.card_faces?.[0]?.oracle_text || '', imageNormal: c.image_uris?.large || c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.large || c.card_faces?.[0]?.image_uris?.normal || MTG_CARD_BACK, power: Number(c.power) || 2, toughness: Number(c.toughness) || 2, counters: 0, tapped: false, summoningSick: true, enteredTurn: undefined, isCommander: i === 0, ownerId: `ai-${idx}`, colors: c.colors || [] }));
       const cmd = cards.slice(0, 1), lib = shuffle(cards.slice(1));
-      newSeats.push({ id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`, isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false, library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd, commanderDamageBySource: {} });
+      newSeats.push({ id: `ai-${idx}`, name: `${precon.commander.split(',')[0]} (${simMode === 'ai' ? 'AI' : `Seat ${idx + 2}`})`, isHuman: simMode === 'pvp', precon, life: 40, commanderTax: 0, landPlayed: false, library: lib.slice(7), hand: lib.slice(0, 7), battlefield: [], graveyard: [], exile: [], commandZone: cmd, commanderDamageBySource: {}, manaPool: {} });
       setSeats([...newSeats]);
     }
     const firstIdx = Math.floor(Math.random() * newSeats.length);
     setActiveSeatIdx(firstIdx); setPrioritySeatIdx(firstIdx); setPhase('Main 1'); setTurnNumber(1);
-    setStack([]); setAttackers({}); setBlockers({}); setAttackTargetId('ai-0');
+    setStack([]); setAttackers({}); setBlockerAssignments({}); setAttackTargetId('ai-0');
     setMulliganCount(0); setMulliganBottomsLeft(0); setCanMulligan(true);
     setGameLog([{ id: 'init', text: `${newSeats[firstIdx].name} won the roll and goes first!`, isPhase: true }]);
     setLoadingMatch(false);
   };
 
   const updateSeat = (seatId: string, fn: (s: SeatState) => SeatState) => setSeats((prev) => prev.map((s) => (s.id === seatId ? fn(s) : s)));
+  const produceMana = (seatId: string, source: TableCard, color: string, amount = 1) => {
+    updateSeat(seatId, (seat) => ({
+      ...seat,
+      battlefield: seat.battlefield.map((card) => card.uid === source.uid ? { ...card, tapped: true } : card),
+      manaPool: { ...seat.manaPool, [color]: (seat.manaPool[color] || 0) + amount },
+    }));
+    addLog(`${source.name} added ${amount > 1 ? `${amount} ` : ''}{${color}}`);
+  };
+  const activateManaSource = (seatId: string, source: TableCard) => {
+    if (seats[prioritySeatIdx]?.id !== seatId) {
+      addLog(`${seats.find((seat) => seat.id === seatId)?.name || 'Player'} needs priority to activate a mana ability`);
+      return;
+    }
+    if (source.tapped) {
+      updateSeat(seatId, (seat) => ({ ...seat, battlefield: seat.battlefield.map((card) => card.uid === source.uid ? { ...card, tapped: false } : card) }));
+      return;
+    }
+    const units = getCardManaUnits(source);
+    if (units.length === 0) return;
+    const choicesByUnit = units.map((unit) => unit.includes('ANY') ? MANA_COLORS : unit);
+    if (choicesByUnit.every((choices) => choices.length === 1)) {
+      updateSeat(seatId, (seat) => ({
+        ...seat,
+        battlefield: seat.battlefield.map((card) => card.uid === source.uid ? { ...card, tapped: true } : card),
+        manaPool: choicesByUnit.reduce((pool, choices) => ({ ...pool, [choices[0]]: (pool[choices[0]] || 0) + 1 }), { ...seat.manaPool }),
+      }));
+      choicesByUnit.forEach((choices) => addLog(`${source.name} added {${choices[0]}}`));
+      return;
+    }
+    const colors = Array.from(new Set(choicesByUnit.flat()));
+    setPendingManaChoice({ seatId, sourceUid: source.uid, colors, amount: units.length });
+  };
   const drawCards = (seatId: string, count = 1) => updateSeat(seatId, (s) => ({ ...s, hand: [...s.hand, ...s.library.slice(0, count)], library: s.library.slice(count) }));
   const millCards = (seatId: string, count = 1) => updateSeat(seatId, (s) => ({ ...s, graveyard: [...s.graveyard, ...s.library.slice(0, count)], library: s.library.slice(count) }));
     const createToken = (seatId: string, name = 'Soldier Token', pt: [number, number] = [1, 1] as [number, number]) => updateSeat(seatId, (s) => ({
@@ -174,6 +268,28 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     stack,
     commandZone: Object.fromEntries(seats.map((seat) => [seat.id, seat.commandZone])),
   });
+  const hasLegalTargetForText = (oracleText: string) => {
+    const spec = getTargetSpec(oracleText, 'p1');
+    if (!spec) return true;
+    return getLegalTargets(toRulesState(), { ...spec, sourceControllerId: 'p1' }).length > 0 || Boolean(spec.allowZero);
+  };
+  const chooseAiCreatureType = (seat: SeatState) => {
+    const counts: Record<string, number> = {};
+    [...seat.hand, ...seat.library, ...seat.battlefield].forEach((card) => {
+      if (!/creature/i.test(card.typeLine)) return;
+      const subtypes = card.typeLine.split(/[—–-]/).slice(1).join(' ').split(/\s+/).filter(Boolean);
+      subtypes.forEach((subtype) => { counts[subtype] = (counts[subtype] || 0) + 1; });
+    });
+    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Human';
+  };
+  const chooseAiColor = (seat: SeatState) => {
+    const counts: Record<string, number> = {};
+    [...seat.hand, ...seat.library, ...seat.battlefield].forEach((card) => {
+      const colors = card.colors?.length ? card.colors : Array.from(new Set(card.manaCost.match(/[WUBRG]/g) || []));
+      colors.forEach((color) => { counts[color.toUpperCase()] = (counts[color.toUpperCase()] || 0) + 1; });
+    });
+    return MANA_COLORS.slice().sort((a, b) => (counts[b] || 0) - (counts[a] || 0))[0];
+  };
   const takeLondonMulligan = () => {
     if (!mySeat || !canMulligan || mulliganBottomsLeft > 0) return;
     const bottomsNeeded = mulliganCount, combined = shuffle([...mySeat.library, ...mySeat.hand]);
@@ -188,23 +304,21 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const activateEquip = (equipment: TableCard) => {
     const seat = mySeat;
     if (!seat) return;
-    if (phase !== 'Main 1' && phase !== 'Main 2') {
+    if ((phase !== 'Main 1' && phase !== 'Main 2') || seats[activeSeatIdx]?.id !== 'p1'
+      || seats[prioritySeatIdx]?.id !== 'p1' || stack.length > 0) {
       addLog('Equip can only be activated at sorcery speed');
       return;
     }
-    const equipMatch = equipment.oracleText.match(/equip(?:\s+\{[^}]+\}|\s+[WUBRG0-9]+)?/i);
-    const cost = equipMatch?.[0]?.match(/\{[^}]+\}/g)?.join('') || '';
+    const equipCost = equipment.oracleText.match(/\bequip\s+(\{[^}]+\}|\d+)/i)?.[1];
+    const cost = equipCost ? /^\d+$/.test(equipCost) ? `{${equipCost}}` : equipCost : '';
     const costCard = { ...equipment, manaCost: cost };
     const pay = canPayManaCost(costCard.manaCost, getManaSources(seat), 0, costCard.cmc);
     if (!pay.ok) {
       addLog(`Cannot equip ${equipment.name}: ${pay.reason}`);
       return;
     }
-    const sources = tapManaForCost(getUntappedManaCards(seat), costCard.manaCost);
-    updateSeat('p1', (s) => ({
-      ...s,
-      battlefield: s.battlefield.map((card) => sources.some((source) => source.uid === card.uid) ? { ...card, tapped: true } : card),
-    }));
+    const sources = getPaidSources(seat, costCard.manaCost);
+    payManaSources('p1', sources);
     setEquipSourceUid(equipment.uid);
     addLog(`Choose a creature to equip ${equipment.name}`);
   };
@@ -215,7 +329,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       canActivateAbility(
         source,
         candidate,
-        getUntappedManaCards(mySeat).filter((card) => card.uid !== source.uid),
+        [...getUntappedManaCards(mySeat), ...manaPoolCards(mySeat)].filter((card) => card.uid !== source.uid),
         turnNumber,
         mySeat.battlefield,
       ).ok,
@@ -225,8 +339,9 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       return;
     }
     const manaCost = (ability.cost?.match(/\{[^}]+\}/g) || []).filter((pip) => !/^\{[TQ]\}$/i.test(pip)).join('');
-    const manaSources = getUntappedManaCards(mySeat).filter((card) => card.uid !== source.uid);
+    const manaSources = [...getUntappedManaCards(mySeat), ...manaPoolCards(mySeat)].filter((card) => card.uid !== source.uid);
     const paidSources = tapManaForCost(manaSources, manaCost);
+    payManaSources('p1', paidSources);
     const sacrificesSource = /sacrifice (?:this|~)/i.test(ability.cost || '');
     updateSeat('p1', (seat) => ({
       ...seat,
@@ -244,6 +359,71 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     setStackPasses([]);
     setPrioritySeatIdx((prioritySeatIdx + 1) % seats.length);
     addLog(`${source.name} ability activated`);
+  };
+  const handleOwnedPermanentClick = (card: TableCard) => {
+    const humanTurn = seats[activeSeatIdx]?.id === 'p1';
+    if (equipSourceUid && /creature/i.test(card.typeLine)) {
+      updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.map((permanent) => permanent.uid === equipSourceUid ? { ...permanent, attachedToUid: card.uid } : permanent) }));
+      setEquipSourceUid(null);
+      addLog(`${mySeat?.battlefield.find((permanent) => permanent.uid === equipSourceUid)?.name || 'Equipment'} attached to ${card.name}`);
+      return;
+    }
+    if (declareBlockersStep && !humanTurn) {
+      const currentAttackerUid = Object.entries(blockers).find(([, assigned]) => assigned.includes(card.uid))?.[0];
+      if (currentAttackerUid && (!selectedAtkUid || selectedAtkUid === currentAttackerUid)) {
+        assignBlocker(currentAttackerUid, card.uid);
+        setSelectedAtkUid(null);
+        setSelectedBlockerUid(null);
+        return;
+      }
+      if (selectedAtkUid) {
+        const attacker = seats.flatMap((seat) => seat.battlefield).find((permanent) => permanent.uid === selectedAtkUid);
+        if (attacker && canBlockAttacker(card, attacker)) {
+          assignBlocker(attacker.uid, card.uid);
+          setSelectedAtkUid(null);
+          setSelectedBlockerUid(null);
+        }
+        return;
+      }
+      if (selectedBlockerUid === card.uid) {
+        setSelectedBlockerUid(null);
+        return;
+      }
+      const canBlockAny = Object.keys(attackers).some((attackerUid) => {
+        if (attackers[attackerUid] !== 'p1') return false;
+        const attacker = seats.flatMap((seat) => seat.battlefield).find((permanent) => permanent.uid === attackerUid);
+        return Boolean(attacker && canBlockAttacker(card, attacker));
+      });
+      if (canBlockAny) setSelectedBlockerUid(card.uid);
+      return;
+    }
+    if (phase === 'Combat' && humanTurn && canCreatureAttack(card, turnNumber, mySeat?.battlefield || []).ok) {
+      if (attackers[card.uid]) {
+        setAttackers((previous) => { const next = { ...previous }; delete next[card.uid]; return next; });
+        setAttackerTargets((previous) => { const next = { ...previous }; delete next[card.uid]; return next; });
+      } else {
+        setSelectedAtkUid(card.uid);
+        setAttackers((previous) => ({ ...previous, [card.uid]: attackTargetId || seats.find((seat) => seat.id !== 'p1')?.id || '' }));
+      }
+      return;
+    }
+    if (getCardManaOutput(card).length > 0) {
+      if (!card.tapped && /creature/i.test(card.typeLine)) {
+        const tapCheck = canCreatureTapAbility(card, turnNumber, mySeat?.battlefield || []);
+        if (!tapCheck.ok) {
+          addLog(`Cannot activate ${card.name}: ${tapCheck.reason}`);
+          return;
+        }
+      }
+      activateManaSource('p1', card);
+      return;
+    }
+    const tapCheck = canCreatureTapAbility(card, turnNumber, mySeat?.battlefield || []);
+    if (!tapCheck.ok) {
+      addLog(`Cannot activate ${card.name}: ${tapCheck.reason}`);
+      return;
+    }
+    updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.map((permanent) => permanent.uid === card.uid ? { ...permanent, tapped: !permanent.tapped } : permanent) }));
   };
   const playCardFromHand = (seatId: string, card: TableCard, fromCommand = false, targetUid?: string, targetSelectionDone = false) => {
     const seat = seats.find((s) => s.id === seatId);
@@ -282,13 +462,13 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       }
     }
     if (seatId === 'p1') setCanMulligan(false);
-    const tappedMana = isLand ? [] : tapManaForCost(getUntappedManaCards(seat), card.manaCost, tax, card.cmc);
-    const etbTapped = entersTapped(card, seat.battlefield.filter((b) => b.typeLine.toLowerCase().includes('land')).length);
+    const tappedMana = isLand ? [] : getPaidSources(seat, card.manaCost, tax, card.cmc);
+    const etbTapped = entersTapped(card, seat.battlefield);
     updateSeat(seatId, (s) => ({
       ...s, landPlayed: isLand ? true : s.landPlayed, commanderTax: fromCommand ? s.commanderTax + 2 : s.commanderTax,
       hand: fromCommand ? s.hand : s.hand.filter((c) => c.uid !== card.uid), commandZone: fromCommand ? s.commandZone.filter((c) => c.uid !== card.uid) : s.commandZone,
-      battlefield: s.battlefield.map((b) => tappedMana.some((source) => source.uid === b.uid) ? { ...b, tapped: true } : b),
     }));
+    payManaSources(seatId, tappedMana);
     if (isLand) { updateSeat(seatId, (s) => ({ ...s, battlefield: [...s.battlefield, { ...card, tapped: etbTapped, enteredTurn: turnNumber, summoningSick: false }] })); addLog(`${seat.name} played ${card.name}${etbTapped ? ' (enters tapped)' : ''}`, card.imageNormal); return; }
     setStack((prev) => [{ id: `stk-${Date.now()}-${Math.random()}`, card, controllerId: seatId, controllerName: seat.name, targetUid: resolvedTargetUid, targetName: resolvedTargetUid ? seats.flatMap((s) => s.battlefield).find((c) => c.uid === resolvedTargetUid)?.name : undefined }, ...prev]);
     setStackPasses([]);
@@ -299,7 +479,20 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     const top = stack[0];
     if (!top) return;
     setStack((prev) => prev.slice(1));
-    const resolved = resolveAbilityEffect(toRulesState(), top);
+    const controller = seats.find((seat) => seat.id === top.controllerId);
+    const asksCreatureType = /\bas .+? enters(?: the battlefield)?,? choose a creature type\b/i.test(top.card.oracleText);
+    const asksColor = /\bas .+? enters(?: the battlefield)?,? choose a color\b/i.test(top.card.oracleText);
+    const resolvedItem = controller && !controller.isHuman && (asksCreatureType || asksColor)
+      ? {
+        ...top,
+        card: {
+          ...top.card,
+          chosenCreatureType: asksCreatureType ? chooseAiCreatureType(controller) : top.card.chosenCreatureType,
+          chosenColor: asksColor ? chooseAiColor(controller) : top.card.chosenColor,
+        },
+      }
+      : top;
+    const resolved = resolveAbilityEffect(toRulesState(), resolvedItem);
     const sba = applyStateBasedActions(resolved.state, 'p1');
     setSeats((previous) => previous.map((seat) => {
       const statePlayer = sba.state.players.find((player) => player.id === seat.id);
@@ -316,14 +509,42 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       const prompt = replacementPrompt;
       setCommanderReplacement({ seatId: prompt.playerId, card: prompt.card, destination: prompt.destination });
     }
+    if (controller?.isHuman && asksCreatureType) {
+      setAsEntersValue(COMMON_CREATURE_TYPES[0]);
+      setPendingAsEnters({ seatId: controller.id, card: top.card, choice: 'creatureType' });
+    } else if (controller?.isHuman && asksColor) {
+      setAsEntersValue(MANA_COLORS[0]);
+      setPendingAsEnters({ seatId: controller.id, card: top.card, choice: 'color' });
+    }
     resolved.logs.forEach((message) => addLog(message));
     setPrioritySeatIdx(activeSeatIdx);
     setStackPasses([]);
     addLog(`${top.card.name} resolved (${top.controllerName})`, top.card.imageNormal);
   };
 
-  const passPriorityOrAdvance = () => {
-    if (declareBlockersStep) return;
+  const passPriorityOrAdvance = async (confirmedBlocks = false) => {
+    if ((declareBlockersStep && !confirmedBlocks) || combatResolutionRef.current) return;
+    const currentBlockers = blockersRef.current;
+    const resolvingCombat = stack.length === 0 && phase === 'Combat' && Object.keys(attackers).length > 0;
+    if (resolvingCombat) {
+      combatResolutionRef.current = true;
+      if (combatAnimationsEnabled) {
+        const clashAnimations: Record<string, 'lunge' | 'recoil'> = {};
+        const clashLabels: Record<string, string> = {};
+        Object.keys(attackers).forEach((attackerUid) => {
+          clashAnimations[attackerUid] = 'lunge';
+          clashLabels[attackerUid] = 'CLASH';
+          (currentBlockers[attackerUid] || []).forEach((blockerUid) => {
+            clashAnimations[blockerUid] = 'recoil';
+            clashLabels[blockerUid] = 'CLASH';
+          });
+        });
+        setCombatAnims(clashAnimations);
+        setCombatText(clashLabels);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        setCombatText({});
+      }
+    }
     if (stack.length > 0) {
       const passer = seats[prioritySeatIdx];
       const nextPasses = Array.from(new Set([...stackPasses, passer?.id].filter(Boolean))) as string[];
@@ -357,11 +578,11 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         if (targetId) grouped.set(targetId, [...(grouped.get(targetId) || []), attacker]);
       });
       let totalLifelink = 0;
-      grouped.forEach((targetAttackers, targetId) => {
+      for (const [targetId, targetAttackers] of grouped) {
         const target = seats.find((seat) => seat.id === targetId);
-        if (!target) return;
+        if (!target) continue;
         const blkMap: Record<string, TableCard[]> = {};
-        Object.entries(blockers).forEach(([attackerUid, blockerUids]) => {
+        Object.entries(currentBlockers).forEach(([attackerUid, blockerUids]) => {
           if (targetAttackers.some((attacker) => attacker.uid === attackerUid)) {
             blkMap[attackerUid] = target.battlefield.filter((card) => blockerUids.includes(card.uid));
           }
@@ -379,13 +600,25 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             }
           });
         }
-        const res = resolveCombatMath(targetAttackers, blkMap, getAnthemBonus(atkSeat.battlefield), getAnthemBonus(target.battlefield));
+        const res = resolveCombatMath(targetAttackers, blkMap, getAnthemBonus(atkSeat.battlefield), getAnthemBonus(target.battlefield), atkSeat.battlefield, target.battlefield);
+        if (combatAnimationsEnabled && res.deadUids.length > 0) {
+          const text = Object.fromEntries(Object.entries(res.damageByUid).map(([uid, damage]) => [uid, res.deadUids.includes(uid) ? '☠ LETHAL' : `-${damage} DMG`]));
+          const impactAnims = Object.fromEntries(res.deadUids.map((uid) => [uid, 'recoil' as const]));
+          setCombatText(text);
+          setCombatAnims((previous) => ({ ...previous, ...impactAnims }));
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        } else if (Object.keys(res.damageByUid).length > 0) {
+          setCombatText(Object.fromEntries(Object.entries(res.damageByUid).map(([uid, damage]) => [uid, `-${damage} DMG`])));
+          setTimeout(() => setCombatText({}), 1000);
+        }
         res.deadUids.forEach((uid) => deadAttackerUids.add(uid));
         totalLifelink += res.attackerLifelink;
         const anims: Record<string, 'lunge' | 'recoil'> = {};
         targetAttackers.forEach((attacker) => { anims[attacker.uid] = blkMap[attacker.uid]?.length ? 'recoil' : 'lunge'; });
-        setCombatAnims((p) => ({ ...p, ...anims }));
-        setTimeout(() => setCombatAnims({}), 550);
+        if (combatAnimationsEnabled) {
+          setCombatAnims((previous) => ({ ...previous, ...anims }));
+          setTimeout(() => setCombatAnims({}), 550);
+        }
         const commanderDamageDealt = targetAttackers
           .filter((attacker) => attacker.isCommander && !(blkMap[attacker.uid]?.length))
           .reduce<Record<string, number>>((damage, attacker) => {
@@ -409,16 +642,22 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         }
         updateSeat(target.id, (seat) => ({
           ...seat,
-          life: seat.life - res.playerDamage,
-          hasLost: seat.life - res.playerDamage <= 0 || Object.entries({
+          life: seat.life - res.playerDamage + res.defenderLifelink,
+          hasLost: seat.life - res.playerDamage + res.defenderLifelink <= 0 || Object.entries({
             ...(commanderDamageBySource[target.id] || {}),
             ...Object.fromEntries(Object.entries(commanderDamageDealt).map(([sourceId, amount]) => [sourceId, (commanderDamageBySource[target.id]?.[sourceId] || 0) + amount])),
           }).some(([, damage]) => damage >= 21),
           graveyard: [...seat.graveyard, ...seat.battlefield.filter((card) => res.deadUids.includes(card.uid))],
           battlefield: seat.battlefield.filter((card) => !res.deadUids.includes(card.uid)),
         }));
+        targetAttackers.forEach((attacker) => {
+          const assigned = blkMap[attacker.uid] || [];
+          if (res.deadUids.includes(attacker.uid) && assigned.length > 0) {
+            addLog(`${attacker.name} was blocked by ${assigned.map((blocker) => blocker.name).join(', ')} and destroyed`);
+          }
+        });
         addLog(`Combat: ${res.playerDamage} dmg to ${target.name}${res.deadUids.length ? ` (${res.deadUids.length} slain)` : ''}`);
-      });
+      }
       updateSeat(atkSeat.id, (seat) => ({
         ...seat,
         life: seat.life + totalLifelink,
@@ -432,16 +671,21 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             ? { ...card, tapped: !getKeywords(card, seat.battlefield).vigilance }
             : card),
       }));
-      setAttackers({}); setBlockers({}); setSelectedAtkUid(null);
+      setAttackers({}); setBlockerAssignments({}); setSelectedAtkUid(null);
+      setSelectedBlockerUid(null);
       setAttackerTargets({});
       setDeclareBlockersStep(false);
+      setTimeout(() => setCombatText({}), 1000);
+      combatResolutionRef.current = false;
     }
     if (idx < order.length - 1) { const nextPhase = order[idx + 1]; setPhase(nextPhase); addLog(`${seats[activeSeatIdx]?.name} → ${nextPhase}`, undefined, true); }
     else {
       const nextActive = (activeSeatIdx + 1) % seats.length, nextTurn = nextActive === 0 ? turnNumber + 1 : turnNumber;
       if (nextActive === 0) setTurnNumber(nextTurn);
       setActiveSeatIdx(nextActive); setPrioritySeatIdx(nextActive); setPhase('Main 1');
-      updateSeat(seats[nextActive].id, (s) => ({ ...s, landPlayed: false, battlefield: s.battlefield.map((b) => ({ ...b, tapped: false, summoningSick: false })) }));
+      setSeats((previous) => previous.map((seat, index) => index === nextActive
+        ? { ...seat, landPlayed: false, manaPool: {}, battlefield: seat.battlefield.map((card) => ({ ...card, tapped: false, summoningSick: false })) }
+        : { ...seat, manaPool: {} }));
       drawCards(seats[nextActive].id, 1); addLog(`Turn ${nextTurn} — ${seats[nextActive]?.name} untaps, draws, enters Main 1`, undefined, true);
     }
   };
@@ -473,7 +717,8 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
         if (ready.length > 0) {
           const targetId = pickFairestAttackTarget(active.id, seats)?.id || 'p1';
           setAttackers(Object.fromEntries(ready.map((uid) => [uid, targetId])));
-          setSelectedAtkUid(ready[0]);
+          setSelectedAtkUid(null);
+          setSelectedBlockerUid(null);
           setAttackerTargets(Object.fromEntries(ready.map((uid) => [uid, targetId])));
           setPrioritySeatIdx(mySeat ? 0 : activeSeatIdx);
           setDeclareBlockersStep(true);
@@ -487,15 +732,34 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   }, [started, openingOverlay, simMode, activeSeatIdx, prioritySeatIdx, phase, stack.length, attackers, seats]);
 
   useEffect(() => {
-    if (!started || openingOverlay || simMode !== 'ai' || !autoPassEnabled || mulliganBottomsLeft > 0 || scryCards.length > 0) return;
-    if (seats[prioritySeatIdx]?.id !== 'p1' || !mySeat) return;
+    if (!started || openingOverlay || simMode !== 'ai' || stack.length === 0 || activeSeatIdx === 0 || !mySeat) return;
+    if (seats[prioritySeatIdx]?.id !== 'p1' || pendingSpellTarget || pendingAsEnters || pendingManaChoice) return;
+    const canRespond = hasAnyLegalPlay({
+      hand: mySeat.hand, commandZone: mySeat.commandZone, battlefield: mySeat.battlefield, commanderTax: mySeat.commanderTax,
+      isMyTurn: false, hasPriority: true, phase, stackEmpty: false, landPlayed: true, availableMana: openMana(mySeat),
+      manaSources: [...getUntappedManaCards(mySeat), ...manaPoolCards(mySeat)], currentTurn: turnNumber,
+      instantOnly: true, hasLegalTargets: hasLegalTargetForText,
+    });
+    if (canRespond) return;
+    const timer = setTimeout(() => passPriorityOrAdvance(), 350);
+    return () => clearTimeout(timer);
+  }, [started, openingOverlay, simMode, stack.length, activeSeatIdx, prioritySeatIdx, seats, mySeat, phase, turnNumber, pendingSpellTarget, pendingAsEnters, pendingManaChoice]);
+
+  useEffect(() => {
+    if (!started || openingOverlay || simMode !== 'ai' || mulliganBottomsLeft > 0 || scryCards.length > 0 || !mySeat) return;
+    if (seats[prioritySeatIdx]?.id !== 'p1' || seats[activeSeatIdx]?.id !== 'p1' || stack.length > 0) return;
+    if (!['Main 1', 'Combat', 'Main 2'].includes(phase) || pendingSpellTarget || pendingAsEnters || pendingManaChoice || declareBlockersStep) return;
     if (canMulligan && turnNumber === 1 && phase === 'Main 1') return;
     const hasMove = hasAnyLegalPlay({
       hand: mySeat.hand, commandZone: mySeat.commandZone, battlefield: mySeat.battlefield, commanderTax: mySeat.commanderTax,
-      isMyTurn: seats[activeSeatIdx]?.id === 'p1', hasPriority: true, phase, stackEmpty: stack.length === 0, landPlayed: mySeat.landPlayed, availableMana: openMana(mySeat),
+      isMyTurn: true, hasPriority: true, phase, stackEmpty: true, landPlayed: mySeat.landPlayed, availableMana: openMana(mySeat),
+      manaSources: [...getUntappedManaCards(mySeat), ...manaPoolCards(mySeat)], currentTurn: turnNumber,
+      hasLegalTargets: hasLegalTargetForText,
     });
-    if (!hasMove) { const t = setTimeout(() => passPriorityOrAdvance(), 550); return () => clearTimeout(t); }
-  }, [started, openingOverlay, simMode, autoPassEnabled, mulliganBottomsLeft, scryCards.length, prioritySeatIdx, activeSeatIdx, phase, stack.length, seats, canMulligan, turnNumber]);
+    if (!autoPassEnabled && hasMove) return;
+    const timer = setTimeout(() => passPriorityOrAdvance(), 600);
+    return () => clearTimeout(timer);
+  }, [started, openingOverlay, simMode, autoPassEnabled, mulliganBottomsLeft, scryCards.length, prioritySeatIdx, activeSeatIdx, phase, stack.length, seats, mySeat, canMulligan, turnNumber, pendingSpellTarget, pendingAsEnters, pendingManaChoice, declareBlockersStep]);
   if (!started) {
     return (
       <div className="max-w-4xl mx-auto p-6 rounded-2xl leather-panel brass-riveted-frame space-y-5">
@@ -517,12 +781,12 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
   const passSubLabel = stack.length > 0 ? 'RESOLVE STACK' : !isMyTurn ? 'PASS PRIORITY' : phase === 'Main 1' ? 'TO COMBAT' : phase === 'Combat' ? 'TO MAIN 2' : phase === 'Main 2' ? 'END TURN' : `TO ${phase.toUpperCase()}`;
 
   const renderStackedLands = (lands: TableCard[], isMine: boolean) => {
-    const groups = lands.reduce<Record<string, TableCard[]>>((acc, l) => { (acc[l.name] ||= []).push(l); return acc; }, {});
-    return Object.entries(groups).map(([name, stackCards]) => (
-      <div key={name} className="flex items-center -space-x-14 pr-2" title={`${stackCards.length}x ${name}`}>
+    const groups = lands.reduce<Record<string, TableCard[]>>((acc, land) => { (acc[`${land.name}|${land.tapped}`] ||= []).push(land); return acc; }, {});
+    return Object.entries(groups).map(([groupKey, stackCards]) => (
+      <div key={groupKey} className="flex items-center -space-x-14 pr-2" title={`${stackCards.length}x ${stackCards[0]?.name || ''}${stackCards[0]?.tapped ? ' (tapped)' : ''}`}>
         {stackCards.map((c) => (
           <PlaymatCard key={c.uid} card={c} anthem={myAnthem} compact onInspect={setHoveredCard}
-            onTap={isMine ? () => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, tapped: !b.tapped } : b)) })) : undefined}
+            onTap={isMine ? () => activateManaSource('p1', c) : undefined}
             onMove={isMine ? (dest) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.filter((b) => b.uid !== c.uid), [dest]: [...s[dest], c] })) : undefined} />
         ))}
       </div>
@@ -560,8 +824,28 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             <span className="relative px-2 py-0.5 rounded bg-red-950/95 border border-amber-400/70 text-amber-100 font-extrabold text-xs">{opp.life}{dmgPopups[opp.id] && <span className="absolute -bottom-5 right-0 text-red-400 font-black text-sm animate-float-up">-{dmgPopups[opp.id]}</span>}</span>
           </div>
         </div>
-        <div className="relative flex flex-wrap gap-1.5 py-1">{opp.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => <PlaymatCard key={c.uid} card={c} anthem={getAnthemBonus(opp.battlefield)} equipmentBonus={getEquipmentBonus(c, opp.battlefield)} battlefield={opp.battlefield} currentTurn={turnNumber} compact isAttacker={Boolean(attackers[c.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[c.uid])?.name} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} onTap={() => attackers[c.uid] && setSelectedAtkUid(c.uid)} />)}</div>
-        <div className="relative flex flex-wrap gap-1 pt-1 border-t border-amber-800/30">{renderStackedLands(opp.battlefield.filter((c) => c.typeLine.toLowerCase().includes('land')), false)}</div>
+        <div className="relative py-1">
+          <div className="text-[8px] uppercase tracking-wider text-amber-300/60 mb-1">Frontline — Creatures &amp; Planeswalkers</div>
+          <div className="flex flex-wrap gap-1.5">{opp.battlefield.filter((card) => /creature|planeswalker/i.test(card.typeLine)).map((card) => {
+            const assignedBlockers = (blockers[card.uid] || [])
+              .map((uid) => mySeat?.battlefield.find((blocker) => blocker.uid === uid)?.name)
+              .filter(Boolean);
+            return <PlaymatCard key={card.uid} card={card} anthem={getAnthemBonus(opp.battlefield)} equipmentBonus={getEquipmentBonus(card, opp.battlefield)} battlefield={opp.battlefield} currentTurn={turnNumber} compact isAttacker={Boolean(attackers[card.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[card.uid])?.name} blockedBy={assignedBlockers.join(', ') || undefined} combatText={combatText[card.uid]} combatAnim={combatAnims[card.uid]} onInspect={setHoveredCard} onTap={() => {
+              if (!declareBlockersStep || isMyTurn || attackers[card.uid] !== 'p1') return;
+              if (selectedBlockerUid) {
+                assignBlocker(card.uid, selectedBlockerUid);
+                setSelectedBlockerUid(null);
+                setSelectedAtkUid(null);
+              } else {
+                setSelectedAtkUid(card.uid);
+              }
+            }} />;
+          })}</div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-amber-800/30">
+          <div><div className="text-[8px] uppercase tracking-wider text-amber-300/60 mb-1">Lands</div><div className="flex flex-wrap gap-1">{renderStackedLands(opp.battlefield.filter((card) => /\bland\b/i.test(card.typeLine)), false)}</div></div>
+          <div><div className="text-[8px] uppercase tracking-wider text-amber-300/60 mb-1">Artifacts &amp; Enchantments</div><div className="flex flex-wrap gap-1">{opp.battlefield.filter((card) => !/\bland\b/i.test(card.typeLine) && !/creature|planeswalker/i.test(card.typeLine)).map((card) => <PlaymatCard key={card.uid} card={card} anthem={getAnthemBonus(opp.battlefield)} compact battlefield={opp.battlefield} onInspect={setHoveredCard} />)}</div></div>
+        </div>
       </div>
     );
   };
@@ -569,7 +853,7 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
     <div className="grid grid-cols-1 xl:grid-cols-[125px_1fr_275px] gap-2.5 select-none relative p-2.5 rounded-2xl keep-oak-table brass-riveted-frame">
       <div className="rounded-xl cobalt-velvet-well p-2 flex flex-col">
         <div className="text-[10px] font-bold tracking-widest text-amber-300 uppercase border-b border-amber-700/40 pb-1 mb-2">Stack ({stack.length})</div>
-        <div className="space-y-2 overflow-y-auto flex-1">{stack.length === 0 ? <div className="text-[10px] text-stone-500 italic">Empty</div> : stack.map((st) => <div key={st.id} className="relative rounded-lg overflow-hidden border border-amber-400/80 shadow-lg"><img src={st.card.imageNormal || MTG_CARD_BACK} alt={st.card.name} onError={fallbackCardImage} className="w-full" />{st.card.isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}</div>)}</div>
+        <div className="space-y-2 overflow-y-auto flex-1">{stack.length === 0 ? <div className="text-[10px] text-stone-500 italic">Empty</div> :         stack.map((st) => <div key={st.id} className="relative rounded-lg overflow-hidden border border-amber-400/80 shadow-lg"><img src={st.card.imageNormal || MTG_CARD_BACK} alt={st.card.name} onError={fallbackCardImage} className="w-full" />{st.card.isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}</div>)}</div>
       </div>
       <div className="space-y-2.5">
         <div className={`grid grid-cols-1 ${seats.length === 4 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-2.5`}>{seats.slice(1).map(renderOpponentSeat)}</div>
@@ -588,32 +872,36 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
             {phase === 'Combat' && !isMyTurn && Object.keys(attackers).length > 0 && <div className="w-full text-center text-[10px] font-bold uppercase text-emerald-300">Select an enemy attacker, then click your creatures to block</div>}
             {declareBlockersStep && (
               <div className="flex items-center justify-center gap-2">
-                <button onClick={() => setDeclareBlockersStep(false)} className="px-3 py-1.5 rounded-lg border border-amber-500/60 bg-emerald-900/50 text-emerald-200 text-xs font-bold">
-                  Confirm Blockers
+                <button onClick={() => { setDeclareBlockersStep(false); setSelectedAtkUid(null); setSelectedBlockerUid(null); setTimeout(() => passPriorityOrAdvance(true), 0); }} className="px-3 py-1.5 rounded-lg border border-amber-500/60 bg-emerald-900/50 text-emerald-200 text-xs font-bold">
+                  Confirm Blocks ({allBlockedUids.length})
                 </button>
-                <button onClick={() => { setBlockers({}); setDeclareBlockersStep(false); setTimeout(() => passPriorityOrAdvance(), 0); }} className="px-3 py-1.5 rounded-lg border border-red-500/60 bg-red-950/60 text-red-200 text-xs font-bold">
+                <button onClick={() => { setBlockerAssignments({}); setDeclareBlockersStep(false); setSelectedAtkUid(null); setSelectedBlockerUid(null); setTimeout(() => passPriorityOrAdvance(true), 0); }} className="px-3 py-1.5 rounded-lg border border-red-500/60 bg-red-950/60 text-red-200 text-xs font-bold">
                   No Blockers / Take Damage
                 </button>
               </div>
             )}
-            <div className="flex flex-wrap gap-2 min-h-[5.5rem]">{mySeat.battlefield.filter((c) => !c.typeLine.toLowerCase().includes('land')).map((c) => (<PlaymatCard key={c.uid} card={c} anthem={myAnthem} equipmentBonus={getEquipmentBonus(c, mySeat.battlefield)} battlefield={mySeat.battlefield} currentTurn={turnNumber} isAttacker={Boolean(attackers[c.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[c.uid])?.name} isBlocker={allBlockedUids.includes(c.uid)} combatAnim={combatAnims[c.uid]} onInspect={setHoveredCard} equipActive={equipSourceUid === c.uid} onEquip={activateEquip} onActivate={activateCardAbility} onCounter={(d) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, counters: b.counters + d } : b)) }))} onMove={(dest) => updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.filter((b) => b.uid !== c.uid), [dest]: [...s[dest], c] }))} onTap={() => {
-              if (equipSourceUid && c.typeLine.toLowerCase().includes('creature')) {
-                updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === equipSourceUid ? { ...b, attachedToUid: c.uid } : b)) }));
-                setEquipSourceUid(null); addLog(`${mySeat.battlefield.find((b) => b.uid === equipSourceUid)?.name || 'Equipment'} attached to ${c.name}`); return;
-              }
-              if (phase === 'Combat' && isMyTurn && canCreatureAttack(c, turnNumber, mySeat.battlefield).ok) {
-                if (attackers[c.uid]) {
-                  setAttackers((prev) => { const next = { ...prev }; delete next[c.uid]; return next; });
-                  setAttackerTargets((prev) => { const next = { ...prev }; delete next[c.uid]; return next; });
-                } else {
-                  setSelectedAtkUid(c.uid);
-                  setAttackers((prev) => ({ ...prev, [c.uid]: attackTargetId || seats.find((seat) => seat.id !== 'p1')?.id || '' }));
-                }
-              }
-              else if (phase === 'Combat' && !isMyTurn && selectedAtkUid && canBlockAttacker(c, seats[activeSeatIdx]?.battlefield.find((a) => a.uid === selectedAtkUid) || c)) setBlockers((p) => ({ ...p, [selectedAtkUid]: p[selectedAtkUid]?.includes(c.uid) ? p[selectedAtkUid].filter((u) => u !== c.uid) : [...(p[selectedAtkUid] || []), c.uid] }));
-              else { const tapCheck = canCreatureTapAbility(c, turnNumber, mySeat.battlefield); if (!tapCheck.ok) { addLog(`Cannot activate ${c.name}: ${tapCheck.reason}`); return; } updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => (b.uid === c.uid ? { ...b, tapped: !b.tapped } : b)) })); }
-            }} />))}</div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-700/30"><div className="flex flex-wrap gap-1">{renderStackedLands(mySeat.battlefield.filter((c) => c.typeLine.toLowerCase().includes('land')), true)}</div><div className="flex items-center gap-1.5">{mySeat.commandZone.map((cmd) => (<div key={cmd.uid} onClick={() => playCardFromHand('p1', cmd, true)} title={`Cast Commander (Tax +${mySeat.commanderTax})`} className="relative cursor-pointer"><PlaymatCard card={cmd} anthem={myAnthem} compact onInspect={setHoveredCard} /><span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black shadow flex items-center gap-0.5"><Crown className="w-2.5 h-2.5" />+{mySeat.commanderTax}</span></div>))}</div></div>
+            <div className="min-h-[5.5rem]">
+              <div className="text-[9px] uppercase tracking-wider text-amber-300/70 mb-1">Frontline — Creatures &amp; Planeswalkers</div>
+              <div className="flex flex-wrap gap-2">{mySeat.battlefield.filter((card) => /creature|planeswalker/i.test(card.typeLine)).map((card) => {
+                const attackerBlockedBy = (blockers[card.uid] || []).map((uid) => mySeat.battlefield.find((permanent) => permanent.uid === uid)?.name).filter(Boolean).join(', ');
+                const blockingAttackerUid = Object.entries(blockers).find(([, blockerUids]) => blockerUids.includes(card.uid))?.[0];
+                const blockingAttackerName = blockingAttackerUid
+                  ? seats.flatMap((seat) => seat.battlefield).find((permanent) => permanent.uid === blockingAttackerUid)?.name
+                  : undefined;
+                return <PlaymatCard key={card.uid} card={card} anthem={myAnthem} equipmentBonus={getEquipmentBonus(card, mySeat.battlefield)} battlefield={mySeat.battlefield} currentTurn={turnNumber} isAttacker={Boolean(attackers[card.uid])} attackerTarget={seats.find((seat) => seat.id === attackers[card.uid])?.name} isBlocker={allBlockedUids.includes(card.uid)} selectedBlocker={selectedBlockerUid === card.uid} blockerTarget={blockingAttackerName} blockedBy={attackerBlockedBy || undefined} combatText={combatText[card.uid]} combatAnim={combatAnims[card.uid]} onInspect={setHoveredCard} equipActive={equipSourceUid === card.uid} onEquip={activateEquip} onActivate={activateCardAbility} onCounter={(delta) => updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.map((permanent) => permanent.uid === card.uid ? { ...permanent, counters: permanent.counters + delta } : permanent) }))} onMove={(destination) => updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.filter((permanent) => permanent.uid !== card.uid), [destination]: [...seat[destination], card] }))} onTap={() => handleOwnedPermanentClick(card)} />;
+              })}</div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 pt-1.5 border-t border-amber-700/30">
+              <div>
+                <div className="text-[9px] uppercase tracking-wider text-amber-300/70 mb-1">Backline — Lands</div>
+                <div className="flex flex-wrap gap-1">{renderStackedLands(mySeat.battlefield.filter((card) => /\bland\b/i.test(card.typeLine)), true)}</div>
+              </div>
+              <div>
+                <div className="text-[9px] uppercase tracking-wider text-amber-300/70 mb-1">Artifacts &amp; Enchantments</div>
+                <div className="flex flex-wrap gap-1">{mySeat.battlefield.filter((card) => !/\bland\b/i.test(card.typeLine) && !/creature|planeswalker/i.test(card.typeLine)).map((card) => <PlaymatCard key={card.uid} card={card} anthem={myAnthem} compact battlefield={mySeat.battlefield} onInspect={setHoveredCard} onTap={() => handleOwnedPermanentClick(card)} onEquip={activateEquip} onActivate={activateCardAbility} onCounter={(delta) => updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.map((permanent) => permanent.uid === card.uid ? { ...permanent, counters: permanent.counters + delta } : permanent) }))} onMove={(destination) => updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.filter((permanent) => permanent.uid !== card.uid), [destination]: [...seat[destination], card] }))} />)}</div>
+                <div className="flex flex-wrap gap-1.5 mt-2">{mySeat.commandZone.map((cmd) => (<div key={cmd.uid} onClick={() => playCardFromHand('p1', cmd, true)} title={`Cast Commander (Tax +${mySeat.commanderTax})`} className="relative cursor-pointer"><PlaymatCard card={cmd} anthem={myAnthem} compact onInspect={setHoveredCard} /><span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black shadow flex items-center gap-0.5"><Crown className="w-2.5 h-2.5" />+{mySeat.commanderTax}</span></div>))}</div>
+              </div>
+            </div>
             <div className="pt-2 border-t border-amber-700/30"><div className="flex items-center justify-between text-[11px] mb-1.5"><span className="text-amber-300/80 font-bold uppercase tracking-wider">Hand ({mySeat.hand.length}) {mulliganBottomsLeft > 0 && <span className="text-red-400">— Click {mulliganBottomsLeft} card(s) to bottom</span>}</span><div className="flex items-center gap-2 text-[10px] font-bold"><button onClick={() => setZoneViewer({ title: 'Your Graveyard', cards: mySeat.graveyard })} className="px-2 py-0.5 rounded bg-stone-900 border border-amber-700/40 text-stone-300 hover:text-amber-200">🪦 Graveyard ({mySeat.graveyard.length})</button><button onClick={() => setZoneViewer({ title: 'Your Exile', cards: mySeat.exile })} className="px-2 py-0.5 rounded bg-stone-900 border border-amber-700/40 text-purple-300 hover:text-amber-200">🌀 Exile ({mySeat.exile.length})</button><span className="px-2 py-0.5 rounded bg-stone-900 border border-amber-700/40 text-amber-200">📚 Library ({mySeat.library.length})</span></div></div>
             <div className="flex items-end justify-center pt-4 pb-1 px-4 overflow-x-auto min-h-[11.5rem]">{mySeat.hand.map((c, idx) => { const mid = (mySeat.hand.length - 1) / 2, rot = (idx - mid) * 2.4, yOff = Math.abs(idx - mid) * 2.5, isLand = c.typeLine.toLowerCase().includes('land'), playable = canPlayCard(c, { isMyTurn, hasPriority: seats[prioritySeatIdx]?.id === 'p1', phase, stackEmpty: stack.length === 0, landPlayed: mySeat.landPlayed, availableMana: openMana(mySeat) }).ok && (isLand || canPayManaCost(c.manaCost, getManaSources(mySeat), 0, c.cmc).ok); return (<div key={c.uid} draggable onDragStart={() => setDraggedCard(c)} onDragEnd={() => setDraggedCard(null)} onMouseEnter={() => setHoveredCard(c)} onMouseLeave={() => setHoveredCard(null)} onClick={() => (mulliganBottomsLeft > 0 ? bottomCardFromHand(c) : playCardFromHand('p1', c))} style={{ transform: `rotate(${rot}deg) translateY(${yOff}px)` }} className={`relative w-32 h-44 -ml-5 first:ml-0 rounded-xl overflow-hidden border-2 transition-all duration-150 hover:!rotate-0 hover:!-translate-y-7 hover:z-30 cursor-pointer flex-shrink-0 shadow-2xl ${mulliganBottomsLeft > 0 ? 'border-red-500 ring-2 ring-red-500/60' : playable ? 'border-emerald-400 ring-2 ring-emerald-400/50' : 'border-amber-700/60 opacity-90'}`}><img src={c.imageNormal || MTG_CARD_BACK} alt={c.name} onError={fallbackCardImage} className="w-full h-full object-cover" />{c.isFoil && <div className="absolute inset-0 foil-auto-sweep pointer-events-none" />}</div>); })}</div></div>
           </div>
@@ -622,14 +910,13 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
       <div className="rounded-xl leather-panel brass-riveted-frame p-3 flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between border-b border-amber-700/40 pb-1.5 mb-2"><span className="text-[11px] font-serif font-bold tracking-wider text-amber-300 uppercase">Chronicle & Controls</span><span className="text-[10px] text-amber-200/70">Turn {turnNumber}</span></div>
-          <div className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-1 text-[11px]">{gameLog.map((g) => (<div key={g.id} className={`p-1.5 rounded-lg border ${g.isPhase ? 'bg-amber-950/50 border-amber-500/50 text-amber-200 font-bold' : 'bg-stone-950/75 border-amber-800/30 text-stone-200'} flex items-center gap-2`}>{g.img && <img src={g.img} alt="" onError={fallbackCardImage} className="w-6 h-8 rounded object-cover flex-shrink-0" />}<span>{g.text}</span></div>))}</div>
+          <div className={`space-y-1.5 ${chronicleExpanded ? 'max-h-[70vh]' : 'max-h-[26rem]'} overflow-y-auto pr-1 text-[11px]`}>{gameLog.map((g) => (<div key={g.id} className={`p-1.5 rounded-lg border ${g.isPhase ? 'bg-amber-950/50 border-amber-500/50 text-amber-200 font-bold' : 'bg-stone-950/75 border-amber-800/30 text-stone-200'} flex items-center gap-2`}>{g.img && <img src={g.img} alt="" onError={fallbackCardImage} className="w-6 h-8 rounded object-cover flex-shrink-0" />}<span>{g.text}</span></div>))}</div>
         </div>
-        <div className="space-y-2 pt-2 border-t border-amber-700/40 relative">
-          {menuOpen === 'actions' && mySeat && (<div className="absolute bottom-full left-0 right-0 mb-1.5 p-2 rounded-xl bg-stone-950 border border-amber-500/60 shadow-2xl space-y-1.5 z-30 text-xs"><button onClick={() => { drawCards('p1', 1); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-amber-200 font-bold">+ Draw Card</button><button onClick={() => { createToken('p1', 'Soldier Token', [1, 1]); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-emerald-300 font-bold">+ Create 1/1 Token</button><button onClick={() => { setScryCards(mySeat.library.slice(0, 2)); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-sky-300 font-bold">👁 Scry 2</button><button onClick={() => { millCards('p1', 1); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-purple-300 font-bold">🪦 Mill 1</button></div>)}
-          {menuOpen === 'more' && mySeat && (<div className="absolute bottom-full left-0 right-0 mb-1.5 p-2 rounded-xl bg-stone-950 border border-amber-500/60 shadow-2xl space-y-1.5 z-30 text-xs"><button onClick={() => { updateSeat('p1', (s) => ({ ...s, battlefield: s.battlefield.map((b) => ({ ...b, tapped: false })) })); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-amber-200 font-bold">↻ Untap All</button><button onClick={() => { updateSeat('p1', (s) => ({ ...s, library: shuffle(s.library) })); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-stone-200 font-bold">🔀 Shuffle Library</button><button onClick={() => { setStarted(false); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-red-950/70 hover:bg-red-900 text-left text-red-200 font-bold">🚪 Leave Table</button></div>)}
-          <div className="flex items-center justify-between text-[11px]"><label className="flex items-center gap-1.5 text-amber-200/80 cursor-pointer"><input type="checkbox" checked={autoPassEnabled} onChange={(e) => setAutoPassEnabled(e.target.checked)} className="accent-amber-500" /> Auto-Pass when tapped out</label></div>
+        <div ref={toolbarRef} className="space-y-2 pt-2 border-t border-amber-700/40 relative">
+          {menuOpen === 'actions' && mySeat && (<div className="absolute bottom-full left-0 right-0 mb-1.5 p-2 rounded-xl bg-stone-950 border border-amber-500/60 shadow-2xl space-y-1.5 z-[100] text-xs"><button onClick={() => { drawCards('p1', 1); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-amber-200 font-bold">+ Draw Card</button><button onClick={() => { createToken('p1', 'Soldier Token', [1, 1]); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-emerald-300 font-bold">+ Create 1/1 Token</button><button onClick={() => { setScryCards(mySeat.library.slice(0, 2)); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-sky-300 font-bold">👁 Scry 2</button><button onClick={() => { millCards('p1', 1); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-purple-300 font-bold">🪦 Mill 1</button><button onClick={() => { updateSeat('p1', (seat) => ({ ...seat, battlefield: seat.battlefield.map((card) => ({ ...card, tapped: false })) })); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-amber-200 font-bold">↻ Untap All Permanents</button><button onClick={() => { updateSeat('p1', (seat) => ({ ...seat, library: shuffle(seat.library) })); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-stone-200 font-bold">🔀 Shuffle Library</button></div>)}
+          {menuOpen === 'more' && mySeat && (<div className="absolute bottom-full left-0 right-0 mb-1.5 p-2 rounded-xl bg-stone-950 border border-amber-500/60 shadow-2xl space-y-1.5 z-[100] text-xs"><button onClick={() => setAutoPassEnabled((enabled) => !enabled)} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-amber-200 font-bold">{autoPassEnabled ? '✓' : '○'} Auto-Pass Priority</button><button onClick={() => setCombatAnimationsEnabled((enabled) => !enabled)} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-sky-200 font-bold">{combatAnimationsEnabled ? '✓' : '○'} Combat Animations</button><button onClick={() => { setChronicleExpanded((expanded) => !expanded); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-stone-900 hover:bg-amber-950/60 text-left text-emerald-200 font-bold">📜 View Pod Log / Chronicle</button><button onClick={() => { setStarted(false); setMenuOpen(null); }} className="w-full py-1.5 px-2 rounded bg-red-950/70 hover:bg-red-900 text-left text-red-200 font-bold">🚪 Leave Table</button></div>)}
           <div className="grid grid-cols-2 gap-1.5"><button onClick={() => setMenuOpen((m) => (m === 'actions' ? null : 'actions'))} className="py-1.5 rounded-lg bg-stone-900 border border-amber-700/50 text-amber-200 text-xs font-bold">⚡ Actions</button><button onClick={() => setMenuOpen((m) => (m === 'more' ? null : 'more'))} className="py-1.5 rounded-lg bg-stone-900 border border-amber-700/50 text-stone-300 text-xs font-bold">⚙ Table</button></div>
-          <button onClick={passPriorityOrAdvance} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-stone-950 font-black text-xs tracking-wider shadow-lg hover:brightness-110 flex flex-col items-center leading-tight"><span>PASS / ADVANCE</span><span className="text-[9px] font-extrabold opacity-80">{passSubLabel}</span></button>
+          <button onClick={() => passPriorityOrAdvance()} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-stone-950 font-black text-xs tracking-wider shadow-lg hover:brightness-110 flex flex-col items-center leading-tight"><span>PASS / ADVANCE</span><span className="text-[9px] font-extrabold opacity-80">{passSubLabel}</span></button>
         </div>
       </div>
       {hoveredCard && (
@@ -670,6 +957,54 @@ export const BattlementsArenaView: React.FC<BattlementsProps> = ({ decks, allInv
                 setCommanderReplacement(null);
               }} className="py-2 rounded-lg border border-stone-700 text-stone-200 text-xs font-bold">Leave in {commanderReplacement.destination}</button>
             </div>
+          </div>
+        </div>
+      )}
+      {pendingAsEnters && (
+        <div className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl leather-panel brass-riveted-frame p-5 space-y-4">
+            <h3 className="font-serif font-bold text-amber-200">{pendingAsEnters.card.name} — choose {pendingAsEnters.choice === 'creatureType' ? 'a creature type' : 'a color'}</h3>
+            {pendingAsEnters.choice === 'creatureType' ? (
+              <>
+                <select value={asEntersValue} onChange={(event) => setAsEntersValue(event.target.value)} className="w-full p-2 rounded bg-stone-950 border border-amber-700/60 text-stone-100">
+                  {COMMON_CREATURE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                </select>
+                <input value={customCreatureType} onChange={(event) => setCustomCreatureType(event.target.value)} placeholder="Or enter another creature type" className="w-full p-2 rounded bg-stone-950 border border-amber-700/60 text-stone-100 text-sm" />
+              </>
+            ) : (
+              <select value={asEntersValue} onChange={(event) => setAsEntersValue(event.target.value)} className="w-full p-2 rounded bg-stone-950 border border-amber-700/60 text-stone-100">
+                {MANA_COLORS.map((color) => <option key={color} value={color}>{({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[color]}</option>)}
+              </select>
+            )}
+            <button onClick={() => {
+              const value = pendingAsEnters.choice === 'creatureType' ? customCreatureType.trim() || asEntersValue : asEntersValue;
+              updateSeat(pendingAsEnters.seatId, (seat) => ({
+                ...seat,
+                battlefield: seat.battlefield.map((card) => card.uid === pendingAsEnters.card.uid
+                  ? pendingAsEnters.choice === 'creatureType' ? { ...card, chosenCreatureType: value } : { ...card, chosenColor: value }
+                  : card),
+              }));
+              setPendingAsEnters(null);
+              setCustomCreatureType('');
+            }} className="w-full py-2 rounded-lg bg-amber-600 text-stone-950 text-xs font-bold">Confirm choice</button>
+          </div>
+        </div>
+      )}
+      {pendingManaChoice && (
+        <div className="fixed inset-0 z-[95] bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl leather-panel brass-riveted-frame p-5 space-y-3">
+            <h3 className="font-serif font-bold text-amber-200">Choose mana to add</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {pendingManaChoice.colors.map((color) => (
+                <button key={color} onClick={() => {
+                  const seat = seats.find((candidate) => candidate.id === pendingManaChoice.seatId);
+                  const source = seat?.battlefield.find((card) => card.uid === pendingManaChoice.sourceUid);
+                  if (source) produceMana(pendingManaChoice.seatId, source, color, pendingManaChoice.amount);
+                  setPendingManaChoice(null);
+                }} className="py-2 rounded-lg bg-stone-900 border border-amber-700/60 text-amber-100 font-bold hover:border-amber-300">{color}</button>
+              ))}
+            </div>
+            <button onClick={() => setPendingManaChoice(null)} className="w-full py-2 rounded-lg border border-stone-700 text-stone-300 text-xs">Cancel</button>
           </div>
         </div>
       )}

@@ -11,6 +11,7 @@ export interface TableCard {
   plusCounters?: number; minusCounters?: number;
   temporaryPower?: number; temporaryToughness?: number; grantedKeywords?: string[];
   imageLarge?: string; colors?: string[];
+  chosenCreatureType?: string; chosenColor?: string;
 }
 
 export interface TargetSpec {
@@ -81,6 +82,11 @@ export function parseCardAbilities(oracleText: string): ParsedCardAbility[] {
 
 function appliesStaticBonus(source: TableCard, target: TableCard): boolean {
   const text = source.oracleText.toLowerCase();
+  if (/creatures you control of the chosen type (?:get|gain|have)/.test(text)) {
+    return Boolean(target.typeLine.toLowerCase().includes('creature')
+      && source.chosenCreatureType
+      && target.typeLine.toLowerCase().includes(source.chosenCreatureType.toLowerCase()));
+  }
   const match = text.match(/(creatures|other creatures|[a-z][a-z '-]+ creatures) you control (?:get|gain|have)/);
   if (!match || !target.typeLine.toLowerCase().includes('creature')) return false;
   const qualifier = match[1].replace(/^other\s+/, '').replace(/\s+creatures$/, '').trim();
@@ -140,7 +146,7 @@ export function getKeywords(card: TableCard, battlefield: TableCard[] = []) {
     .filter((source) => appliesStaticBonus(source, card))
     .flatMap((source) => {
       const text = source.oracleText.toLowerCase();
-      const clause = text.match(/(?:creatures|other creatures|[a-z][a-z '-]+ creatures) you control (?:have|gain) ([a-z ,]+?)(?:\.|$)/);
+      const clause = text.match(/(?:creatures|other creatures|[a-z][a-z '-]+ creatures) you control(?: of the chosen type)? (?:have|gain) ([a-z ,]+?)(?:\.|$)/);
       return clause ? clause[1].split(/,| and /).map((keyword) => keyword.trim()) : [];
     });
   const equipped = battlefield.filter((equipment) => equipment.attachedToUid === card.uid);
@@ -158,31 +164,60 @@ export function getKeywords(card: TableCard, battlefield: TableCard[] = []) {
   };
 }
 
-export function entersTapped(card: TableCard, existingLandsCount = 0): boolean {
+export function entersTapped(card: TableCard, existingLands: number | TableCard[] = 0): boolean {
   const txt = card.oracleText.toLowerCase();
-  if (!/enters(?: the battlefield)? tapped/.test(txt)) return false;
-  if (/unless you control two or more other lands/.test(txt) && existingLandsCount >= 2) return false;
-  if (/unless you control two or fewer other lands/.test(txt) && existingLandsCount <= 2) return false;
+  if (!/\benters(?: the battlefield)? tapped\b/.test(txt)) return false;
+  const lands = Array.isArray(existingLands) ? existingLands.filter((permanent) => /\bland\b/i.test(permanent.typeLine)) : [];
+  const landCount = Array.isArray(existingLands) ? lands.length : existingLands;
+  const unless = txt.match(/\btapped unless ([^.]+)/);
+  if (!unless) return true;
+  const condition = unless[1];
+  if (/you (?:control|have) two or more (?:other )?lands/.test(condition) && landCount >= 2) return false;
+  if (/you (?:control|have) two or fewer (?:other )?lands/.test(condition) && landCount <= 2) return false;
+  const landTypes = ['plains', 'island', 'swamp', 'mountain', 'forest'];
+  const namedTypes = landTypes.filter((type) => new RegExp(`\\b${type}\\b`).test(condition));
+  if (namedTypes.some((type) => lands.some((land) => new RegExp(`\\b${type}\\b`, 'i').test(land.typeLine)))) return false;
   if (/you may pay 2 life/.test(txt)) return false;
   return true;
 }
-export function getCardManaOutput(card: TableCard): string[] {
-  const txt = card.oracleText.toUpperCase();
-  const added = txt.match(/\{[WUBRGC]\}/g) || [];
-  if (/ADD/.test(txt) && added.length > 0) {
-    const cols = Array.from(new Set(added.map((pip) => pip.replace(/[{}]/g, ''))));
-    if (/ANY (?:OF )?(?:COLOR|THESE COLORS)/.test(txt) || /\{W\}\,\s*\{U\}/.test(txt)) cols.push('ANY');
-    return cols;
+export function getCardManaUnits(card: TableCard): string[][] {
+  const modes: string[][][] = [];
+  const addClauses = [...card.oracleText.matchAll(/\badd\s+([^.;]+)/gi)].map((match) => match[1]);
+  addClauses.forEach((clause) => {
+    const upper = clause.toUpperCase();
+    const anyMana = /\b(?:ONE|A|TWO|THREE)\s+MANA OF ANY(?: ONE)? COLOR\b/.test(upper);
+    if (anyMana) {
+      const count = /\bTWO\b/.test(upper) ? 2 : /\bTHREE\b/.test(upper) ? 3 : 1;
+      modes.push(Array.from({ length: count }, () => ['ANY']));
+      return;
+    }
+    if (/ANY COLOR/.test(upper)) {
+      modes.push([['ANY']]);
+      return;
+    }
+    const branches = clause.split(/\s+or\s+/i);
+    branches.forEach((branch) => {
+      const symbols = [...branch.matchAll(/\{([WUBRGC])\}/gi)].map((match) => match[1].toUpperCase());
+      if (symbols.length > 0) modes.push(symbols.map((symbol) => [symbol]));
+    });
+  });
+  if (modes.length > 0) {
+    const unitCount = Math.max(...modes.map((mode) => mode.length));
+    return Array.from({ length: unitCount }, (_, index) =>
+      Array.from(new Set(modes.flatMap((mode) => mode[index] || []))),
+    );
   }
-  if (/ADD ONE MANA OF ANY COLOR/i.test(txt)) return ['ANY'];
   const tl = card.typeLine.toLowerCase();
-  const res: string[] = [];
-  if (tl.includes('plains')) res.push('W');
-  if (tl.includes('island')) res.push('U');
-  if (tl.includes('swamp')) res.push('B');
-  if (tl.includes('mountain')) res.push('R');
-  if (tl.includes('forest')) res.push('G');
-  return res.length > 0 ? res : tl.includes('land') ? ['C'] : [];
+  if (tl.includes('plains')) return [['W']];
+  if (tl.includes('island')) return [['U']];
+  if (tl.includes('swamp')) return [['B']];
+  if (tl.includes('mountain')) return [['R']];
+  if (tl.includes('forest')) return [['G']];
+  return tl.includes('land') ? [['C']] : [];
+}
+
+export function getCardManaOutput(card: TableCard): string[] {
+  return Array.from(new Set(getCardManaUnits(card).flat()));
 }
 
 type ManaRequirement = { alternatives: string[] } | { generic: number };
@@ -288,9 +323,13 @@ export function tapManaForCost(
   cmc = 0,
 ): TableCard[] {
   const alternatives = parseManaRequirements(manaCost, extraTax, cmc, 0);
-  const outputs = sources.map(getCardManaOutput);
+  const sourceForUnit: number[] = [];
+  const outputs = sources.flatMap((source, sourceIndex) => getCardManaUnits(source).map((unit) => {
+    sourceForUnit.push(sourceIndex);
+    return unit;
+  }));
   const plan = alternatives.map((requirements) => planManaPayment(requirements, outputs)).find((candidate) => candidate !== undefined);
-  return plan ? plan.map((sourceIndex) => sources[sourceIndex]) : [];
+  return plan ? Array.from(new Set(plan.map((unitIndex) => sources[sourceForUnit[unitIndex]]))) : [];
 }
 
 export function canActivateAbility(
@@ -309,7 +348,7 @@ export function canActivateAbility(
     if (!sickness.ok) return sickness;
   }
   const mana = (cost.match(/\{[^}]+\}/g) || []).filter((pip) => !/^\{[TQ]\}$/i.test(pip)).join('');
-  const manaResult = canPayManaCost(mana, availableSources.map(getCardManaOutput));
+  const manaResult = canPayManaCost(mana, availableSources.flatMap(getCardManaUnits));
   if (!manaResult.ok) return manaResult;
   if (/sacrifice (?:a|an|this|~)/i.test(cost) && /sacrifice (?:this|~)/i.test(cost) && !battlefield.some((permanent) => permanent.uid === card.uid)) {
     return { ok: false, reason: 'Source cannot be sacrificed' };
@@ -383,6 +422,14 @@ export function getEffectiveStats(card: TableCard, battlefield: TableCard[]): { 
     for (const match of matches) {
       power += Number(match[1]);
       toughness += Number(match[2]);
+    }
+    if (/creatures you control of the chosen type/.test(text) && source.chosenCreatureType
+      && card.typeLine.toLowerCase().includes(source.chosenCreatureType.toLowerCase())) {
+      const chosenTypeBonus = text.match(/get \+(\d+)\/\+(\d+)/);
+      if (chosenTypeBonus) {
+        power += Number(chosenTypeBonus[1]);
+        toughness += Number(chosenTypeBonus[2]);
+      }
     }
   });
   const equipment = getEquipmentBonus(card, battlefield);
@@ -653,24 +700,129 @@ export function pickFairestAttackTarget<T extends { id: string; life: number }>(
   return seats.filter((s) => s.id !== attackerId && s.life > 0).sort((a, b) => b.life - a.life)[0];
 }
 
-export function resolveCombatMath(attackers: TableCard[], blockersMap: Record<string, TableCard[]>, atkAnthem: { power: number; toughness: number }, defAnthem: { power: number; toughness: number }): { playerDamage: number; attackerLifelink: number; deadUids: string[] } {
-  let playerDamage = 0, attackerLifelink = 0; const deadUids: string[] = [];
-  attackers.forEach((atk) => {
-    const aKw = getKeywords(atk), hits = aKw.doubleStrike ? 2 : 1, atkPow = Math.max(0, atk.power + atk.counters + atkAnthem.power) * hits, atkTgh = atk.toughness + atk.counters + atkAnthem.toughness, blks = blockersMap[atk.uid] || [];
-    if (blks.length === 0) { playerDamage += atkPow; if (aKw.lifelink) attackerLifelink += atkPow; return; }
-    let remPow = atkPow, totalBlkPow = 0;
-    blks.forEach((b) => { const bKw = getKeywords(b), bTgh = b.toughness + b.counters + defAnthem.toughness; totalBlkPow += Math.max(0, b.power + b.counters + defAnthem.power) * (bKw.doubleStrike ? 2 : 1); const lethal = aKw.deathtouch ? 1 : bTgh; if (remPow >= lethal && !bKw.indestructible) deadUids.push(b.uid); remPow = Math.max(0, remPow - lethal); });
-    if (aKw.trample && remPow > 0) playerDamage += remPow;
-    if (aKw.lifelink) attackerLifelink += atkPow;
-    if ((blks.some((b) => getKeywords(b).deathtouch && Math.max(0, b.power + b.counters + defAnthem.power) > 0) || totalBlkPow >= atkTgh) && !aKw.indestructible) deadUids.push(atk.uid);
+export function resolveCombatMath(
+  attackers: TableCard[],
+  blockersMap: Record<string, TableCard[]>,
+  atkAnthem: { power: number; toughness: number },
+  defAnthem: { power: number; toughness: number },
+  attackerBattlefield?: TableCard[],
+  defenderBattlefield?: TableCard[],
+): { playerDamage: number; attackerLifelink: number; defenderLifelink: number; deadUids: string[]; damageByUid: Record<string, number> } {
+  let playerDamage = 0;
+  let attackerLifelink = 0;
+  let defenderLifelink = 0;
+  const deadUids = new Set<string>();
+  const damageByUid: Record<string, number> = {};
+  attackers.forEach((attacker) => {
+    const attackerStats = attackerBattlefield
+      ? getEffectiveStats(attacker, attackerBattlefield)
+      : { ...getEffectiveStats(attacker, []), power: attacker.power + attacker.counters + atkAnthem.power, toughness: attacker.toughness + attacker.counters + atkAnthem.toughness };
+    const attackerKeywords = attackerStats.keywords;
+    const attackerDamage = Math.max(0, attackerStats.power) * (attackerKeywords.doubleStrike ? 2 : 1);
+    const blockers = blockersMap[attacker.uid] || [];
+    if (blockers.length === 0) {
+      playerDamage += attackerDamage;
+      if (attackerKeywords.lifelink) attackerLifelink += attackerDamage;
+      return;
+    }
+
+    let remainingPower = attackerDamage;
+    let blockerDamageToAttacker = 0;
+    blockers.forEach((blocker) => {
+      const blockerStats = defenderBattlefield
+        ? getEffectiveStats(blocker, defenderBattlefield)
+        : { ...getEffectiveStats(blocker, []), power: blocker.power + blocker.counters + defAnthem.power, toughness: blocker.toughness + blocker.counters + defAnthem.toughness };
+      const blockerKeywords = blockerStats.keywords;
+      const lethal = attackerKeywords.deathtouch ? 1 : Math.max(0, blockerStats.toughness);
+      const assigned = Math.min(remainingPower, lethal);
+      damageByUid[blocker.uid] = (damageByUid[blocker.uid] || 0) + assigned;
+      if (assigned > 0 && (attackerKeywords.lifelink)) attackerLifelink += assigned;
+      if ((assigned >= blockerStats.toughness || (attackerKeywords.deathtouch && assigned > 0))
+        && !blockerKeywords.indestructible) deadUids.add(blocker.uid);
+      remainingPower = Math.max(0, remainingPower - assigned);
+
+      const blockerPower = Math.max(0, blockerStats.power) * (blockerKeywords.doubleStrike ? 2 : 1);
+      blockerDamageToAttacker += blockerPower;
+      if (blockerKeywords.lifelink) defenderLifelink += blockerPower;
+    });
+    damageByUid[attacker.uid] = (damageByUid[attacker.uid] || 0) + blockerDamageToAttacker;
+    const attackerKilled = blockerDamageToAttacker >= attackerStats.toughness
+      || blockers.some((blocker) => {
+        const stats = defenderBattlefield
+          ? getEffectiveStats(blocker, defenderBattlefield)
+          : { ...getEffectiveStats(blocker, []), power: blocker.power + blocker.counters + defAnthem.power };
+        return stats.keywords.deathtouch && stats.power > 0;
+      });
+    if (attackerKilled && !attackerKeywords.indestructible) deadUids.add(attacker.uid);
+    if (attackerKeywords.trample && remainingPower > 0) playerDamage += remainingPower;
   });
-  return { playerDamage, attackerLifelink, deadUids };
+  return { playerDamage, attackerLifelink, defenderLifelink, deadUids: [...deadUids], damageByUid };
 }
-export function hasAnyLegalPlay(opts: { hand: TableCard[]; commandZone: TableCard[]; battlefield: TableCard[]; commanderTax: number; isMyTurn: boolean; hasPriority: boolean; phase: TurnPhase; stackEmpty: boolean; landPlayed: boolean; availableMana: number }): boolean {
+export function hasAnyLegalPlay(opts: {
+  hand: TableCard[];
+  commandZone: TableCard[];
+  battlefield: TableCard[];
+  commanderTax: number;
+  isMyTurn: boolean;
+  hasPriority: boolean;
+  phase: TurnPhase;
+  stackEmpty: boolean;
+  landPlayed: boolean;
+  availableMana: number;
+  manaSources?: TableCard[];
+  currentTurn?: number;
+  instantOnly?: boolean;
+  hasLegalTargets?: (oracleText: string) => boolean;
+}): boolean {
   if (!opts.hasPriority) return false;
-  if (opts.hand.some((c) => canPlayCard(c, opts).ok)) return true;
-  if (opts.commandZone.some((c) => canPlayCard({ ...c, cmc: c.cmc + opts.commanderTax }, opts).ok)) return true;
-  return Boolean(opts.isMyTurn && opts.phase === 'Combat' && opts.stackEmpty && opts.battlefield.some((c) => canCreatureAttack(c).ok));
+  const manaSources = opts.manaSources || [];
+  const outputs = manaSources.flatMap(getCardManaUnits);
+  const cards = [
+    ...opts.hand.map((card) => ({ card, tax: 0 })),
+    ...opts.commandZone.map((card) => ({ card, tax: opts.commanderTax })),
+  ];
+  if (cards.some(({ card, tax }) => {
+    const instant = /instant/i.test(card.typeLine) || getKeywords(card, opts.battlefield).flash;
+    if (opts.instantOnly && !instant) return false;
+    const play = canPlayCard({ ...card, cmc: card.cmc + tax }, {
+      isMyTurn: opts.isMyTurn,
+      hasPriority: true,
+      phase: opts.phase,
+      stackEmpty: opts.stackEmpty,
+      landPlayed: opts.landPlayed,
+      availableMana: opts.availableMana,
+    });
+    if (!play.ok) return false;
+    if (!/\bland\b/i.test(card.typeLine) && !canPayManaCost(card.manaCost, outputs, tax, card.cmc).ok) return false;
+    const targetSpec = getTargetSpec(card.oracleText, 'source');
+    return !targetSpec || !opts.hasLegalTargets || opts.hasLegalTargets(card.oracleText);
+  })) return true;
+
+  if (opts.instantOnly) {
+    return opts.battlefield.some((card) => parseCardAbilities(card.oracleText).some((ability) => {
+      if (ability.kind !== 'activated' || /activate only as a sorcery/i.test(ability.effect)) return false;
+      if (opts.hasLegalTargets && getTargetSpec(ability.effect, 'source') && !opts.hasLegalTargets(ability.effect)) return false;
+      return canActivateAbility(card, ability, manaSources, opts.currentTurn || 0, opts.battlefield).ok;
+    }));
+  }
+  if (opts.battlefield.some((card) => parseCardAbilities(card.oracleText).some((ability) => {
+    if (ability.kind !== 'activated') return false;
+    if (opts.hasLegalTargets && getTargetSpec(ability.effect, 'source') && !opts.hasLegalTargets(ability.effect)) return false;
+    return canActivateAbility(card, ability, manaSources, opts.currentTurn || 0, opts.battlefield).ok;
+  }))) return true;
+  if (opts.isMyTurn && ['Main 1', 'Main 2'].includes(opts.phase) && opts.stackEmpty
+    && opts.battlefield.some((card) => /\bequipment\b/i.test(card.typeLine)
+      && /\bequip\s+(?:\{[^}]+\}|\d+)/i.test(card.oracleText))
+    && opts.battlefield.some((card) => /\bcreature\b/i.test(card.typeLine))
+    && opts.battlefield.some((equipment) => {
+      if (!/\bequipment\b/i.test(equipment.typeLine)) return false;
+      const costText = equipment.oracleText.match(/\bequip\s+(\{[^}]+\}|\d+)/i)?.[1];
+      if (!costText) return false;
+      const cost = /^\d+$/.test(costText) ? `{${costText}}` : costText;
+      return canPayManaCost(cost, outputs).ok;
+    })) return true;
+  return Boolean(opts.isMyTurn && ['Combat', 'Declare Attackers'].includes(opts.phase)
+    && opts.battlefield.some((card) => canCreatureAttack(card, opts.currentTurn, opts.battlefield).ok));
 }
 
 export const KEYWORD_DEFINITIONS: Record<string, string> = {
